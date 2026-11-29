@@ -11,11 +11,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style_futuristic.css?v=20261018">
-<link rel="stylesheet" href="css/style_additions.css?v=20261018">
-<link rel="stylesheet" href="css/style_typing_upgrade.css?v=20261018">
-<link rel="stylesheet" href="css/style_social.css?v=20261018">
-<link rel="stylesheet" href="css/style_player.css?v=20261018">
+<link rel="stylesheet" href="css/style_futuristic.css?v=20261101">
+<link rel="stylesheet" href="css/style_additions.css?v=20261101">
+<link rel="stylesheet" href="css/style_typing_upgrade.css?v=20261101">
+<link rel="stylesheet" href="css/style_social.css?v=20261101">
+<link rel="stylesheet" href="css/style_player.css?v=20261101">
+<link rel="stylesheet" href="css/style_v4.css?v=20261101">
 </head>
 <body>
 
@@ -89,6 +90,7 @@
       VidyaSagar
     </div>
     <div class="top-actions">
+      <button class="top-icon-btn" id="btn-search-top" title="Search (Ctrl+K)" aria-label="Search" onclick="HubModule.openSearch()">🔍</button>
       <button class="top-icon-btn" id="btn-notif" title="Notifications">
         🔔<span class="notif-badge hidden" id="notif-badge">0</span>
       </button>
@@ -104,39 +106,46 @@
          HOME TAB
     ══════════════════════ -->
     <div class="tab-screen active" id="screen-home">
-      <!-- Hero -->
-      <div class="home-hero">
-        <div class="hero-grid"></div>
-        <div class="hero-orbs">
-          <div class="hero-orb ho1"></div>
-          <div class="hero-orb ho2"></div>
-          <div class="hero-orb ho3"></div>
-        </div>
-        <div style="position:relative;z-index:2">
-          <div class="hero-badge">🇮🇳 India's Premier Learning Platform</div>
-          <h1 class="hero-h1">Quiz करो, Type करो,<br><span class="hero-grad">Exam Crack करो</span></h1>
-          <p class="hero-sub">4,700+ quiz questions · 50+ typing exams · Fun games — सब free!</p>
-          <div class="hero-stats">
-            <div class="hstat"><b id="stat-users">—</b><span>Students</span></div>
-            <div class="hstat"><b id="stat-quizzes">—</b><span>Quizzes</span></div>
-            <div class="hstat"><b id="stat-live">—</b><span>Live Now</span></div>
+      <!-- Greeting + live stats (compact hero) -->
+      <div class="v4-hero">
+        <div class="v4-hero-glow"></div>
+        <div class="v4-hero-top">
+          <div>
+            <div class="v4-hello" id="v4-hello">Namaste 👋</div>
+            <h1 class="v4-title">Aaj kya <span class="hero-grad">seekhna hai?</span></h1>
           </div>
+          <div class="v4-streak" id="v4-streak" title="Lagatar din"><span>🔥</span><b id="v4-streak-n">0</b></div>
         </div>
+        <button class="v4-search" onclick="HubModule.openSearch()" aria-label="Search">
+          <span>🔍</span><em>Quiz, typing exam, video, feature dhundho…</em><kbd>Ctrl K</kbd>
+        </button>
+        <div class="hero-stats v4-stats">
+          <div class="hstat"><b id="stat-users">—</b><span>Students</span></div>
+          <div class="hstat"><b id="stat-quizzes">—</b><span>Quizzes</span></div>
+          <div class="hstat"><b id="stat-live">—</b><span>Live Now</span></div>
+        </div>
+        <!-- purane ticker ids (JS inhe update karta hai) - ab chhupe hue -->
+        <div class="v4-hidden" aria-hidden="true"><span id="stat-users2">—</span><span id="stat-live2">—</span><span id="stat-q2">—</span></div>
       </div>
 
-      <!-- Stats Ticker -->
-      <div class="ticker-strip">
-        <div class="ticker-inner">
-          <div class="ticker-item"><span class="ti-dot dot-blue"></span><span class="ti-label">Students</span><span class="ti-val" id="stat-users2">—</span></div>
-          <span class="ticker-sep">·</span>
-          <div class="ticker-item"><span class="ti-dot dot-green pulse-dot"></span><span class="ti-label">Live</span><span class="ti-val" id="stat-live2">—</span></div>
-          <span class="ticker-sep">·</span>
-          <div class="ticker-item"><span class="ti-dot dot-amber"></span><span class="ti-label">Quizzes</span><span class="ti-val" id="stat-q2">—</span></div>
-        </div>
+      <!-- Jump back in -->
+      <div class="v4-sec"><h2>▶ Wahin se shuru karo</h2><span class="v4-goal" id="v4-goal" title="Aaj ka goal"></span></div>
+      <div class="v4-rail" id="v4-continue"></div>
+
+      <!-- Explore grid -->
+      <div class="v4-sec"><h2>🧭 Explore</h2></div>
+      <div class="v4-grid">
+        <button class="v4-tile t-quiz" onclick="HubModule.goLearn('quiz')"><i>📝</i><b>Quiz</b><span>8 subjects · 28+ states</span></button>
+        <button class="v4-tile t-type" onclick="HubModule.goLearn('typing')"><i>⌨️</i><b>Typing Exams</b><span>50+ exams · WPM tracker</span></button>
+        <button class="v4-tile t-write" onclick="HubModule.goLearn('writer')"><i>✍️</i><b>Writer</b><span>Kitaab dekh kar likho · photo se match</span><u>NEW</u></button>
+        <button class="v4-tile t-watch" onclick="switchTab('player')"><i>🎬</i><b>Watch</b><span>Fast web player</span></button>
+        <button class="v4-tile t-play" onclick="switchTab('games')"><i>🎮</i><b>Games</b><span>Solo · Online · Ranks</span></button>
+        <button class="v4-tile t-ai" onclick="openChatList()"><i>🤖</i><b>AI Buddy</b><span>Kuch bhi poochho</span></button>
       </div>
 
-      <!-- Search -->
-      <div style="padding:14px 14px 6px;position:relative">
+      <!-- Students search (purana feature, ab compact) -->
+      <div class="v4-sec"><h2>👥 Students</h2></div>
+      <div style="padding:0 14px 6px;position:relative">
         <div id="search-box-wrap">
           <span style="font-size:.95rem;color:var(--text3)">🔍</span>
           <input type="text" id="user-search-inp" placeholder="Students search करें…" autocomplete="off">
@@ -159,39 +168,16 @@
         </div>
       </div>
 
-      <!-- Features -->
-      <div style="padding:0 14px 10px"><div class="sec-h"><h2>क्या मिलेगा?</h2></div></div>
-      <div class="feature-grid">
-        <div class="feature-card" style="--c:#3b82f6" onclick="switchTab('quiz')">
-          <div class="fc-icon">📝</div><div class="fc-title">Quiz Practice</div><div class="fc-sub">8 subjects · 28+ states</div>
+      <details class="v4-about">
+        <summary>ℹ️ About VidyaSagar &amp; Connect</summary>
+        <p>VidyaSagar एक free learning platform है जो Government Exam की तैयारी करने वाले students के लिए बनाया गया है। यहाँ Quiz Practice, Typing Test, Writer practice, AI Study Assistant, Mini Games और Discussion Group सब एक जगह मिलेगा।</p>
+        <div class="social-row">
+          <a href="https://www.instagram.com/vidhyasagar_ignitaverse" target="_blank" rel="noopener" class="social-btn">📷 Instagram</a>
+          <a href="https://whatsapp.com/channel/0029Vb80ehD2P59mQjlL8a24" target="_blank" rel="noopener" class="social-btn">💬 WhatsApp</a>
+          <a href="https://t.me/+QgVHUy2rYsM2OTQ1" target="_blank" rel="noopener" class="social-btn">✈️ Telegram</a>
+          <a href="mailto:ignitaverse@gmail.com" class="social-btn">📧 Email</a>
         </div>
-        <div class="feature-card" style="--c:#06b6d4" onclick="switchTab('typing')">
-          <div class="fc-icon">⌨️</div><div class="fc-title">Typing Platform</div><div class="fc-sub">50+ exams · WPM tracker</div>
-        </div>
-        <div class="feature-card" style="--c:#10b981" onclick="switchTab('games')">
-          <div class="fc-icon">🎮</div><div class="fc-title">Mini Games</div><div class="fc-sub">Number guess · Word scramble</div>
-        </div>
-        <div class="feature-card" style="--c:#8b5cf6" onclick="openChatList()">
-          <div class="fc-icon">🤖</div><div class="fc-title">AI Study Buddy</div><div class="fc-sub">Ask anything anytime</div>
-        </div>
-      </div>
-
-      <!-- About -->
-      <div style="padding:0 14px 10px"><div class="sec-h"><h2>About VidyaSagar</h2></div></div>
-      <div style="padding:0 14px 18px">
-        <div class="vs-card">
-          <p style="font-size:.84rem;color:var(--text2);line-height:1.85">VidyaSagar एक free learning platform है जो Government Exam की तैयारी करने वाले students के लिए बनाया गया है। यहाँ Quiz Practice, Typing Test, AI Study Assistant, Mini Games और Discussion Group सब एक जगह मिलेगा।</p>
-        </div>
-      </div>
-
-      <!-- Social -->
-      <div style="padding:0 14px 8px"><div class="sec-h"><h2>Connect करें</h2></div></div>
-      <div class="social-row">
-        <a href="https://www.instagram.com/vidhyasagar_ignitaverse" target="_blank" class="social-btn">📷 Instagram</a>
-        <a href="https://whatsapp.com/channel/0029Vb80ehD2P59mQjlL8a24" target="_blank" class="social-btn">💬 WhatsApp</a>
-        <a href="https://t.me/+QgVHUy2rYsM2OTQ1" target="_blank" class="social-btn">✈️ Telegram</a>
-        <a href="mailto:ignitaverse@gmail.com" class="social-btn">📧 Email</a>
-      </div>
+      </details>
       <div style="padding:20px 14px;border-top:1px solid var(--border);margin-top:8px;text-align:center">
         <p style="font-size:.74rem;color:var(--text3)">© 2025 VidyaSagar · Ignitaverse · Made with ❤️ for Students of India</p>
       </div>
@@ -201,6 +187,7 @@
          QUIZ TAB
     ══════════════════════ -->
     <div class="tab-screen" id="screen-quiz">
+      <div class="v4-seg-slot" data-active="quiz"></div>
       <div class="quiz-home-pad">
         <div class="sec-h"><h2>📝 Quiz Practice</h2><span class="sec-pill pill-blue">4,700+</span></div>
         <div class="subj-grid" id="subj-grid">
@@ -217,6 +204,7 @@
          TYPING TAB
     ══════════════════════ -->
     <div class="tab-screen" id="screen-typing">
+      <div class="v4-seg-slot" data-active="typing"></div>
       <div class="typing-home">
         <div class="typing-home-header">
           <h2>⌨️ Typing Practice</h2>
@@ -249,6 +237,111 @@
     <!-- ══════════════════════
          GAMES TAB
     ══════════════════════ -->
+    <!-- ══════════════════════ WRITER TAB (Learn hub) ══════════════════════ -->
+    <div class="tab-screen" id="screen-writer">
+      <div class="v4-seg-slot" data-active="writer"></div>
+      <div class="wr-wrap">
+        <div class="wr-steps" id="wr-steps">
+          <div data-s="write" class="on"><i>1</i><span>Likho</span></div><u></u>
+          <div data-s="photo"><i>2</i><span>Photo</span></div><u></u>
+          <div data-s="result"><i>3</i><span>Result</span></div>
+        </div>
+
+        <!-- STEP 1 -->
+        <section class="wr-step active" id="wr-step-write">
+          <div class="wr-toolbar">
+            <div class="wr-chips" id="wr-lang"><button data-lang="en" class="on">English</button><button data-lang="hi">हिंदी</button></div>
+            <select id="wr-limit" aria-label="Time limit">
+              <option value="0">⏱ Free</option><option value="2">2 min</option><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option>
+            </select>
+            <button class="wr-ghost" id="wr-focus-btn" onclick="WriterModule.toggleFocus()">🎯 Focus</button>
+          </div>
+          <div class="wr-live">
+            <div class="wr-speed"><b id="wr-wpm">0</b><span>WPM · live</span></div>
+            <div class="wr-mini"><b id="wr-time">00:00</b><span>Time</span></div>
+            <div class="wr-mini"><b id="wr-words">0</b><span>Words</span></div>
+            <div class="wr-mini"><b id="wr-chars">0</b><span>Chars</span></div>
+          </div>
+          <div class="wr-speedbar"><i id="wr-speedbar" data-level="lo"></i></div>
+          <div class="wr-paper" id="wr-paper">
+            <textarea id="wr-area" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Yahan type karo" placeholder="Kitaab samne rakho aur yahan type karna shuru karo…"></textarea>
+            <div class="wr-paused">⏸ Pause</div>
+          </div>
+          <p class="wr-hint" id="wr-hint"></p>
+          <div class="wr-actions">
+            <button class="wr-ghost" id="wr-pause" onclick="WriterModule.togglePause()">⏸ Pause</button>
+            <button class="wr-ghost" onclick="WriterModule.reset(true)">🗑 Reset</button>
+            <button class="wr-primary" onclick="WriterModule.done()">✅ Typing khatam → Photo</button>
+          </div>
+        </section>
+
+        <!-- STEP 2 -->
+        <section class="wr-step" id="wr-step-photo">
+          <div class="wr-sum" id="wr-done-sum"></div>
+          <h3 class="wr-h">📷 Kitaab ke page ki photo do</h3>
+          <div class="wr-drop" id="wr-drop">
+            <canvas id="wr-preview" width="10" height="10"></canvas>
+            <div class="wr-drop-msg">
+              <b>📖 Jis page se type kiya uski saaf photo</b>
+              <span>Seedhi, roshni mein, poora page frame mein</span>
+              <div class="wr-drop-btns">
+                <label class="wr-primary sm">📁 Gallery<input type="file" id="wr-file" accept="image/*" hidden></label>
+                <label class="wr-ghost sm">📸 Camera<input type="file" id="wr-cam" accept="image/*" capture="environment" hidden></label>
+              </div>
+            </div>
+          </div>
+          <div class="wr-tools">
+            <button class="wr-ghost sm" onclick="WriterModule.rotate(-1)">↺</button>
+            <button class="wr-ghost sm" onclick="WriterModule.rotate(1)">↻</button>
+            <select id="wr-ocr-lang" aria-label="OCR language">
+              <option value="eng">English</option><option value="hin+eng">हिंदी + English</option><option value="hin">हिंदी</option>
+            </select>
+            <button class="wr-primary sm" id="wr-ocr-go" onclick="WriterModule.runOcr()" disabled>🔍 Text padho</button>
+          </div>
+          <div class="wr-progress" id="wr-ocr-progress" hidden><i></i><span></span></div>
+          <label class="wr-lab" for="wr-src">📖 Kitaab ka text <small id="wr-ocr-conf"></small></label>
+          <textarea id="wr-src" class="wr-src" spellcheck="false" placeholder="Photo se text yahan aayega - galti ho to theek karo. Photo nahi hai? Seedha yahan paste kar do."></textarea>
+          <div class="wr-actions">
+            <button class="wr-ghost" onclick="WriterModule.backToWrite()">← Likhne par</button>
+            <button class="wr-primary" onclick="WriterModule.compare()">📊 Match karo</button>
+          </div>
+        </section>
+
+        <!-- STEP 3 -->
+        <section class="wr-step" id="wr-step-result">
+          <div class="wr-hero">
+            <div class="wr-ring" id="wr-ring"><div><b id="wr-r-net">0</b><span>Net WPM</span></div></div>
+            <div class="wr-hero-r">
+              <div class="wr-grade" id="wr-r-grade"></div>
+              <div class="wr-acc"><b id="wr-r-acc">0%</b><span>Accuracy</span></div>
+              <div class="wr-subs"><span>Gross <b id="wr-r-gross">0</b></span><span>⏱ <b id="wr-r-time">00:00</b></span><span>Coverage <b id="wr-r-cov">0%</b></span></div>
+            </div>
+          </div>
+          <div class="wr-counts">
+            <div class="ok"><b id="wr-r-ok">0</b><span>Sahi</span></div>
+            <div class="bad"><b id="wr-r-bad">0</b><span>Galat</span></div>
+            <div class="miss"><b id="wr-r-miss">0</b><span>Chhoote</span></div>
+            <div class="extra"><b id="wr-r-extra">0</b><span>Extra</span></div>
+          </div>
+          <div class="wr-toggles">
+            <label><input type="checkbox" id="wr-case"> Capital/small letter bhi check karo</label>
+            <label><input type="checkbox" id="wr-punct"> Punctuation (, . ! ?) bhi check karo</label>
+          </div>
+          <div class="wr-tips" id="wr-r-tips"></div>
+          <div class="wr-legend"><span class="ok">sahi</span><span class="wrong">galat (tap: OCR ki galti?)</span><span class="miss">chhoota</span><span class="extra">extra</span></div>
+          <div class="wr-diff" id="wr-diff"></div>
+          <p class="wr-save" id="wr-save-msg"></p>
+          <div class="wr-actions">
+            <button class="wr-ghost" onclick="WriterModule.editSource()">✏️ Text theek karo</button>
+            <button class="wr-ghost" onclick="WriterModule.share()">📋 Share</button>
+            <button class="wr-primary" onclick="WriterModule.reset()">🔁 Naya session</button>
+          </div>
+        </section>
+
+        <div id="wr-hist-wrap"><h3 class="wr-h">📈 Pichhle sessions</h3><div id="wr-hist"></div></div>
+      </div>
+    </div>
+
     <div class="tab-screen" id="screen-games">
       <div class="games-tab-bar">
         <button class="gtab active" onclick="switchGameTab('offline',this)">🎯 Solo</button>
@@ -1443,22 +1536,32 @@
 
   </div><!-- /screens -->
 
+  <!-- UNIVERSAL SEARCH PALETTE -->
+  <div id="v4-palette" class="v4-pal hidden" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="v4-pal-bg" onclick="HubModule.closeSearch()"></div>
+    <div class="v4-pal-box">
+      <div class="v4-pal-in"><span>🔍</span><input id="v4-pal-inp" type="text" placeholder="Kuch bhi dhundho: quiz, typing, video…" autocomplete="off" spellcheck="false"><button onclick="HubModule.closeSearch()" aria-label="Close">✕</button></div>
+      <div class="v4-pal-list" id="v4-pal-list"></div>
+      <div class="v4-pal-foot"><span>↑↓ chuno</span><span>Enter kholo</span><span>Esc band</span></div>
+    </div>
+  </div>
+
   <!-- BOTTOM NAV -->
-  <nav class="bottom-nav">
+  <nav class="bottom-nav v4-nav" aria-label="Main">
     <button class="nav-tab active" data-tab="home" onclick="switchTab('home')">
       <span class="ni">🏠</span><span>Home</span>
     </button>
-    <button class="nav-tab" data-tab="quiz" onclick="switchTab('quiz')">
-      <span class="ni">📝</span><span>Quiz</span>
-    </button>
-    <button class="nav-tab" data-tab="typing" onclick="switchTab('typing')">
-      <span class="ni">⌨️</span><span>Typing</span>
-    </button>
-    <button class="nav-tab" data-tab="games" onclick="switchTab('games')">
-      <span class="ni">🎮</span><span>Games</span>
+    <button class="nav-tab" data-tab="learn" onclick="HubModule.openLearn()">
+      <span class="ni">🎓</span><span>Learn</span>
     </button>
     <button class="nav-tab" data-tab="player" onclick="switchTab('player')">
-      <span class="ni">🎬</span><span>Player</span>
+      <span class="ni">🎬</span><span>Watch</span>
+    </button>
+    <button class="nav-tab" data-tab="games" onclick="switchTab('games')">
+      <span class="ni">🎮</span><span>Play</span>
+    </button>
+    <button class="nav-tab" data-tab="me" onclick="HubModule.openMe()">
+      <span class="ni" id="nav-me-ico">👤</span><span>Me</span>
     </button>
   </nav>
 
@@ -1585,16 +1688,19 @@
 <!-- Supabase -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <!-- App Scripts -->
-<script src="js/shared.js?v=20261018"></script>
-<script src="js/config.js?v=20261018"></script>
-<script src="js/app.js?v=20261018"></script>
-<script src="js/owner.js?v=20261018"></script>
-<script src="js/quiz.js?v=20261018"></script>
-<script src="js/typing.js?v=20261018"></script>
-<script src="js/chat.js?v=20261018"></script>
-<script src="js/profile.js?v=20261018"></script>
-<script src="js/social.js?v=20261018"></script>
-<script src="js/games.js?v=20261018"></script>
-<script src="js/player.js?v=20261018"></script>
+<script src="js/shared.js?v=20261101"></script>
+<script src="js/config.js?v=20261101"></script>
+<script src="js/app.js?v=20261101"></script>
+<script src="js/owner.js?v=20261101"></script>
+<script src="js/quiz.js?v=20261101"></script>
+<script src="js/typing.js?v=20261101"></script>
+<script src="js/chat.js?v=20261101"></script>
+<script src="js/profile.js?v=20261101"></script>
+<script src="js/social.js?v=20261101"></script>
+<script src="js/games.js?v=20261101"></script>
+<script src="js/player.js?v=20261101"></script>
+<script src="js/writer_core.js?v=20261101"></script>
+<script src="js/writer.js?v=20261101"></script>
+<script src="js/hub.js?v=20261101"></script>
 </body>
 </html>
