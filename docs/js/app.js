@@ -230,13 +230,16 @@ function switchTab(tab) {
   document.querySelectorAll('.tab-screen').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
   const scr = document.getElementById(`screen-${tab}`);
-  const btn = document.querySelector(`.nav-tab[data-tab="${tab}"]`);
+  // Nav ab GROUPS mein hai (quiz/typing/writer -> "Learn") - dekho hub.js NAV_GROUP
+  const navKey = (window.NAV_GROUP && window.NAV_GROUP[tab]) || tab;
+  const btn = document.querySelector(`.nav-tab[data-tab="${navKey}"]`);
   if (scr) scr.classList.add('active');
   if (btn) btn.classList.add('active');
   if (tab === 'quiz' && !window._qLoaded) { window._qLoaded = true; QuizModule.loadSubjects(); }
   if (tab === 'typing' && !window._tLoaded) { window._tLoaded = true; TypingModule.loadExams(); }
   if (tab === 'player' && !window._plLoaded) { window._plLoaded = true; PlayerModule.loadCatalog(); }
   history.pushState({ tab, type: 'tab' }, '', `#${tab}`);
+  if (typeof HubModule !== 'undefined') HubModule.onTab(tab);   // Learn seg-bar, Writer on/off, Home dashboard
   // Futuristic nav ripple
   if (btn) {
     btn.style.transform = 'scale(.92)';

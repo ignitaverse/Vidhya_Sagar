@@ -418,6 +418,7 @@ const TypingModule = (() => {
     _backspaces   = 0;
     _typedCorrect = 0;
     _charIndex    = 0;
+    _composing    = false;
     _chars        = passage.text.split('');
     _secsLeft     = (_currentExam?.timeMins || 10) * 60;
     _totalSecs    = _secsLeft;
@@ -464,122 +465,97 @@ const TypingModule = (() => {
   }
 
   /* ── Render passage as individual char spans ── */
+  // ───────────────────────── ENGINE (v2: diff-based) ─────────────────────────
+  // PEHLE: sirf input ka AAKHRI character `expected` se compare hota tha. Isliye Ctrl+Backspace (word-delete),
+  // selection-delete, undo, autocorrect ya Hindi/Gboard IME (ek baar mein kai characters aate/badalte hain) par
+  // _charIndex asli input value se alag ho jaata tha - highlight, WPM aur errors galat. AB poori typed string
+  // har baar passage se compare hoti hai (single source of truth = textarea ki value).
+  let _spans = [];          // .pc elements (cache - har keystroke par querySelector nahi)
+  let _state = [];          // har index ka abhi ka state: 0 pending, 1 correct, 2 wrong
+  let _wrongMark = [];      // jis index par error ginna ho chuka hai (backspace par reset - dobara galat likha to phir gino)
+  let _prevLen = 0;
+  let _composing = false;   // IME composition chal rahi hai (uncommitted text) - tab sirf highlight, count nahi
+  let _startMs = 0;         // timer ka asli start (Date.now) - setInterval throttle/background mein bhi time sahi rahe
+
   function _renderPassage() {
     const disp = _el('passage-display');
     if (!disp) return;
-    // FIX (real bug - "text kinaro pe chhup raha hai"): har space character
-    // pehle `&nbsp;` (NON-BREAKING space) ke roop mein render hota tha.
-    // Non-breaking space ka poora matlab hi yahi hota hai ki browser US
-    // JAGAH line kabhi na tode - lekin passage ke HAR ek space ko non-
-    // breaking bana dene se, poora paragraph browser ke liye EK hi
-    // "tootne-laayak-nahi" (unbreakable) lambi line ban jaata tha. Isliye
-    // text agli line par jaane ke bajaye box ke bahar (dayi taraf) chhupta
-    // chala jaata tha. Ab ek NORMAL space use hote hain (jo bilkul theek
-    // se dikhte/highlight hote hain, spans ke andar), jisse browser word
-    // boundaries par sahi se wrap kar paata hai - bilkul WhatsApp jaisa.
     disp.innerHTML = _chars.map((ch, i) =>
       `<span class="pc ${i === 0 ? 'current' : 'pending'}" data-i="${i}">${_esc(ch)}</span>`
     ).join('');
+    _spans = Array.from(disp.querySelectorAll('.pc'));
+    _state = _chars.map(() => 0);
+    _wrongMark = _chars.map(() => 0);
+    _prevLen = 0;
   }
 
-  /* ── Typing input handler ── */
+  // typed (poori string) ke hisaab se spans paint + (count=true par) keystrokes/errors/correct update.
+  function _applyTyped(typed, count) {
+    const n = Math.min(typed.length, _chars.length);
+    let correct = 0;
+    for (let i = 0; i < _chars.length; i++) {
+      let st = 0;
+      if (i < n) st = typed[i] === _chars[i] ? 1 : 2;
+      if (st === 1) correct++;
+      if (count) {
+        if (st === 2 && !_wrongMark[i]) { _wrongMark[i] = 1; _errors++; }
+        if (st !== 2) _wrongMark[i] = 0;
+      }
+      if (_state[i] !== st) {
+        _state[i] = st;
+        const sp = _spans[i];
+        if (sp) { sp.classList.remove('pending', 'correct', 'wrong'); sp.classList.add(st === 1 ? 'correct' : st === 2 ? 'wrong' : 'pending'); }
+      }
+    }
+    document.querySelectorAll('.pc.current').forEach(s => s.classList.remove('current'));
+    const cur = _spans[n];
+    if (cur) { cur.classList.remove('pending'); cur.classList.add('current'); cur.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    if (count) {
+      if (n > _prevLen) _keystrokes += n - _prevLen; else if (n < _prevLen) _backspaces += _prevLen - n;
+      _prevLen = n;
+      _typedCorrect = correct;
+      _charIndex = n;
+    }
+    const prog = _el('type-prog-fill');
+    if (prog) prog.style.width = ((n / (_chars.length || 1)) * 100).toFixed(1) + '%';
+    return n;
+  }
+
   function _onInput(e) {
     if (_finished) return;
-
     const inp = _el('typing-inp');
     if (!inp) return;
+    let typed = inp.value;
+    if (typed.length > _chars.length) { typed = typed.slice(0, _chars.length); inp.value = typed; }   // passage se aage type nahi hota
 
-    const typed = inp.value;
-    const lastChar = typed[typed.length - 1];
-
-    if (e.inputType === 'deleteContentBackward') {
-      // Backspace
-      _backspaces++;
-      if (_charIndex > 0) {
-        _charIndex--;
-        _typedCorrect = Math.max(0, _typedCorrect - (document.querySelector(`.pc[data-i="${_charIndex}"]`)?.classList.contains('correct') ? 1 : 0));
-      }
-      _syncHighlight(typed);
-      _updateStats();
+    if (_composing || (e && e.isComposing)) {          // IME: abhi sirf preview, commit par count hoga
+      _applyTyped(typed, false);
       return;
     }
-
-    if (!lastChar) return;
-
-    // Count keystroke
-    _keystrokes++;
-
-    // Check char
-    const expected = _chars[_charIndex];
-    if (expected === undefined) {
-      // Past end — ignore
-      inp.value = _chars.join('').substring(0, _charIndex);
-      return;
-    }
-
-    const span = document.querySelector(`.pc[data-i="${_charIndex}"]`);
-    if (span) {
-      if (lastChar === expected) {
-        span.classList.remove('pending','current','wrong');
-        span.classList.add('correct');
-        _typedCorrect++;
-      } else {
-        span.classList.remove('pending','current');
-        span.classList.add('wrong');
-        _errors++;
-      }
-    }
-
-    _charIndex++;
-
-    // Highlight next char
-    const next = document.querySelector(`.pc[data-i="${_charIndex}"]`);
-    if (next) {
-      next.classList.remove('pending');
-      next.classList.add('current');
-      // Scroll into view if needed
-      next.scrollIntoView({ block:'nearest', behavior:'smooth' });
-    }
-
-    // Update progress bar
-    const prog = _el('type-prog-fill');
-    if (prog) prog.style.width = ((_charIndex / _chars.length) * 100).toFixed(1) + '%';
-
+    const n = _applyTyped(typed, true);
     _updateStats();
-
-    // Auto-finish when all chars typed
-    if (_charIndex >= _chars.length) {
-      _finishTest(true);
-    }
+    if (n >= _chars.length) _finishTest(true);
   }
 
-  /* Sync highlight on backspace */
-  function _syncHighlight(typed) {
-    // Remove current class from all
-    document.querySelectorAll('.pc.current').forEach(s => s.classList.remove('current'));
-    // Reset all from charIndex onward to pending
-    for (let i = _charIndex; i < _chars.length; i++) {
-      const s = document.querySelector(`.pc[data-i="${i}"]`);
-      if (s) { s.classList.remove('correct','wrong','current'); s.classList.add('pending'); }
-    }
-    // Mark current
-    const cur = document.querySelector(`.pc[data-i="${_charIndex}"]`);
-    if (cur) { cur.classList.remove('pending'); cur.classList.add('current'); }
+  function _onCompositionEnd() {
+    _composing = false;
+    _onInput({ isComposing: false });
   }
 
-  /* ── Timer ── */
+  function _elapsedSec() { return Math.max(0, (Date.now() - _startMs) / 1000); }
+
   function _startTimer() {
     clearInterval(_timerInterval);
+    _startMs = Date.now();
     _timerInterval = setInterval(() => {
-      _secsLeft--;
+      _secsLeft = Math.max(0, _totalSecs - Math.floor(_elapsedSec()));   // timestamp-based: tab background mein bhi sahi
       _updateTimer();
-      _updateStats(); // update WPM every second
-
+      _updateStats();
       if (_secsLeft <= 0) {
         clearInterval(_timerInterval);
         _finishTest(false);
       }
-    }, 1000);
+    }, 250);
   }
 
   function _updateTimer() {
@@ -593,12 +569,10 @@ const TypingModule = (() => {
     }
   }
 
-  /* ── Live stats update ── */
   function _updateStats() {
-    const elapsed = (_totalSecs - _secsLeft) || 1;
-    const mins = elapsed / 60;
-    const wpm = _timerStarted ? Math.round(_typedCorrect / 5 / Math.max(mins, 0.1)) : 0;
-    const acc = _keystrokes > 0 ? Math.round(((_keystrokes - _errors) / _keystrokes) * 100) : 100;
+    const mins = Math.max(_elapsedSec() / 60, 0.05);
+    const wpm = _timerStarted ? Math.round(_typedCorrect / 5 / mins) : 0;
+    const acc = _keystrokes > 0 ? Math.max(0, Math.round(((_keystrokes - _errors) / _keystrokes) * 100)) : 100;
 
     _setTxt('tls-wpm', wpm);
     _setTxt('tls-acc', acc + '%');
@@ -606,7 +580,6 @@ const TypingModule = (() => {
     _setTxt('tls-keys', _keystrokes);
   }
 
-  /* ── Finish test ── */
   function _finishTest(completed) {
     if (_finished) return;
     _finished = true;
@@ -615,16 +588,17 @@ const TypingModule = (() => {
     const inp = _el('typing-inp');
     if (inp) { inp.disabled = true; }
 
-    const elapsed = _totalSecs - _secsLeft;
-    const mins    = Math.max(elapsed / 60, 0.1);
+    const elapsed = Math.min(_totalSecs, Math.round(_elapsedSec()));
+    const mins    = Math.max(elapsed / 60, 0.05);
     const netWpm  = Math.round(_typedCorrect / 5 / mins);
-    const acc     = _keystrokes > 0 ? Math.round(((_keystrokes - _errors) / _keystrokes) * 100) : 100;
+    const acc     = _keystrokes > 0 ? Math.max(0, Math.round(((_keystrokes - _errors) / _keystrokes) * 100)) : 100;
     const minWpm  = _currentExam?.minWpm || 30;
     const minAcc  = _currentExam?.minAcc || 90;
     const passed  = netWpm >= minWpm && acc >= minAcc;
 
     // Show result screen
     _showResult({ netWpm, acc, errors: _errors, keystrokes: _keystrokes, elapsed, passed });
+    if (typeof HubModule !== 'undefined') HubModule.noteActivity('typing', { wpm: netWpm, acc, exam: _currentExam?.name });   // Home "wahin se shuru karo"
 
     // Save to backend
     // FIX: `token` app.js mein `let` se declare hota hai - let/const KABHI
@@ -690,7 +664,7 @@ const TypingModule = (() => {
 
   /* ── Submit Early (Submit button click) ── */
   function submitEarly() {
-    if (!_timerStarted) {
+    if (!_timerStarted || _keystrokes === 0) {
       showToast('पहले type करना शुरू करें!', 'warn');
       return;
     }
@@ -795,6 +769,8 @@ const TypingModule = (() => {
     const inp = _el('typing-inp');
     if (inp) {
       inp.addEventListener('input', _onInput);
+      inp.addEventListener('compositionstart', () => { _composing = true; });
+      inp.addEventListener('compositionend', _onCompositionEnd);
       // Prevent paste
       inp.addEventListener('paste', e => e.preventDefault());
       // Prevent right-click

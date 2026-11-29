@@ -3,7 +3,7 @@ const QuizModule = (() => {
   let currentSubject=null, currentCategory=null, currentState=null;
   let questions=[], currentQ=0, answered=false;
   let quizState={seenIds:[],score:0,wrong:0,answered:0,total:0,isLast:false,elapsed:0};
-  let timerInterval=null, elapsedSeconds=0, timerStarted=false;
+  let timerInterval=null, elapsedSeconds=0, timerStarted=false, timerStartAt=0, timerPausedAt=0;
   let isPaused=false, prevQuestions=[], isReviewing=false;
   let quizLang = localStorage.getItem('vs_quiz_lang') === 'en' ? 'en' : 'hi';
 
@@ -266,8 +266,11 @@ const QuizModule = (() => {
   function startTimer(){
     stopTimer();
     elapsedSeconds=quizState.elapsed||0;
+    // Timestamp-based: pehle elapsedSeconds++ tha - mobile par tab background mein jaane se setInterval
+    // slow/ruk jaata hai aur result ka time + saved timeTaken kam aata tha. Ab asli ghadi se, pause ka time hat kar.
+    timerStartAt=Date.now()-elapsedSeconds*1000; timerPausedAt=0;
     updateTimerUI();
-    timerInterval=setInterval(()=>{if(!isPaused){elapsedSeconds++;updateTimerUI();saveProgress();}},1000);
+    timerInterval=setInterval(()=>{if(!isPaused){elapsedSeconds=Math.max(0,Math.floor((Date.now()-timerStartAt)/1000));updateTimerUI();saveProgress();}},500);
   }
   function stopTimer(){clearInterval(timerInterval);timerInterval=null;}
   function updateTimerUI(){
@@ -278,6 +281,8 @@ const QuizModule = (() => {
 
   function togglePause(){
     isPaused=!isPaused;
+    if(isPaused) timerPausedAt=Date.now();
+    else if(timerPausedAt){ timerStartAt+=Date.now()-timerPausedAt; timerPausedAt=0; }   // pause ka time ginti se bahar
     const btn=document.getElementById('btn-qpause');
     const card=document.getElementById('q-card');
     if(isPaused){
@@ -311,12 +316,13 @@ const QuizModule = (() => {
     const emojis=['😔','💪','👍','🎉','🏆'];
     const titles=['Keep Going!','Keep Practicing!','Good Effort!','Well Done!','Outstanding!'];
     const ei=pct>=90?4:pct>=70?3:pct>=50?2:pct>=30?1:0;
+    if(typeof HubModule!=='undefined')HubModule.noteActivity('quiz',{score:correct,total:total,subject:(typeof currentSubject!=='undefined'&&currentSubject&&currentSubject.name)||''});
     document.getElementById('result-emoji').textContent=emojis[ei];
     document.getElementById('result-title').textContent=titles[ei];
     document.getElementById('ring-pct').textContent=pct+'%';
     document.getElementById('rs-correct').textContent=correct;
     document.getElementById('rs-wrong').textContent=quizState.wrong;
-    document.getElementById('rs-time').textContent=elapsedSeconds+'s';
+    document.getElementById('rs-time').textContent=elapsedSeconds>=60?Math.floor(elapsedSeconds/60)+'m '+(elapsedSeconds%60)+'s':elapsedSeconds+'s';
     document.getElementById('rs-done').textContent=total;
     setTimeout(()=>{document.getElementById('ring-circle').style.strokeDashoffset=352-(pct/100)*352;},150);
     const msgEl=document.getElementById('result-save-msg');

@@ -501,7 +501,34 @@ const PlayerModule = (() => {
     }, TICK);
   }
 
+  /* ── TURBO BUFFER (client side): sw.js ke read-ahead engine ko hint deta hai ──
+     * play dabate hi: shuru ke chunks + file ka aakhiri hissa (MP4 ka moov atom) pehle se maangwa lo.
+     * video atke (waiting) to read-ahead aur parallel connections badha do (max 32 chunks / 5 conn).
+     * Data-saver ON ho to halka (2 chunks). SW controller na ho (pehli visit) to chup-chaap kuch nahi. */
+  const TurboBuffer = (() => {
+    let ahead = 8, conc = 3, lastBoost = 0;
+    const saver = () => { try { return !!(navigator.connection && navigator.connection.saveData); } catch (_) { return false; } };
+    const post = (msg) => { try { const c = navigator.serviceWorker && navigator.serviceWorker.controller; if (c) c.postMessage(msg); } catch (_) {} };
+    return {
+      start(url, size) {
+        ahead = saver() ? 2 : 8; conc = saver() ? 2 : 3; lastBoost = 0;
+        post({ type: 'vs-turbo', ahead, conc });
+        // warm-up thoda ruk kar: video ki APNI pehli request pehle network tak pahunche (warm-up requests uske aage queue na banayein)
+        setTimeout(() => post({ type: 'vs-warm', url, total: size || 0, head: saver() ? 1 : 2, tail: 1 }), 350);
+      },
+      onStall() {
+        const now = Date.now();
+        if (saver() || now - lastBoost < 4000) return;      // data-saver mein boost nahi; boost ek baar mein 4s se zyada nahi
+        lastBoost = now; ahead = Math.min(ahead * 2, 32); conc = Math.min(conc + 1, 5);
+        post({ type: 'vs-turbo', ahead, conc });
+      },
+      _state: () => ({ ahead, conc }),
+    };
+  })();
+
   function _openPlayer(streamUrl, title, fileSizeBytes) {
+    TurboBuffer.start(streamUrl, fileSizeBytes);
+    if (typeof HubModule !== 'undefined') HubModule.noteActivity('watch', { title: (_currentItem && _currentItem.name) || title });
     const modal = document.getElementById('pl-modal');
     const video = document.getElementById('pl-video');
     const wrap = document.getElementById('pl-video-wrap');
@@ -908,6 +935,7 @@ const PlayerModule = (() => {
 
     video.addEventListener('waiting', () => {
       if (video.seeking) return; // seek karte waqt 'waiting' normal hai, usmein dakhal nahi
+      TurboBuffer.onStall();     // atka to read-ahead badhao (sw.js)
       if (loadingEl) {
         // FIX (complaint: "video ki display bhi fade ho jaati hai"): shuru
         // mein (poster ke upar) poori tarah dim karna theek hai - kuch
@@ -1464,5 +1492,5 @@ const PlayerModule = (() => {
 
   _wireControls();
 
-  return { loadCatalog, playTitle, closePlayer, openDirectToken, playLocalFile: _playLocalFile };
+  return { loadCatalog, playTitle, closePlayer, openDirectToken, playLocalFile: _playLocalFile, _turbo: TurboBuffer };
 })();
