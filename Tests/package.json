@@ -1,0 +1,17 @@
+{
+  "name": "vidhyasagar-tests",
+  "private": true,
+  "description": "Tests for the VidyaSagar frontend (no framework needed to run the site itself)",
+  "scripts": {
+    "test": "node --test --test-force-exit writer_core.test.js sw.test.js && node run_all.js",
+    "test:unit": "node --test --test-force-exit writer_core.test.js sw.test.js",
+    "test:ui": "node run_all.js",
+    "test:ocr": "node optional/ocr_e2e.js && node optional/ocr_enhance.js",
+    "test:player-browser": "sh optional/make_test_video.sh && node optional/player_e2e.js"
+  },
+  "devDependencies": { "jsdom": "^24.0.0" },
+  "optionalDependencies": {
+    "tesseract.js": "^5.0.0", "@tesseract.js-data/eng": "^1.0.0", "@napi-rs/canvas": "^0.1.0",
+    "puppeteer-core": "^22.0.0", "@sparticuz/chromium": "^122.0.0"
+  }
+}
