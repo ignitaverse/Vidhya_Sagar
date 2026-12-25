@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>VidyaSagar — Share</title>
+<style>
+  body { margin:0; font-family:system-ui,'Noto Sans Devanagari',sans-serif; background:linear-gradient(180deg,#0d2147,#07304a 45%,#041522); color:#ecf8ff; min-height:100vh; }
+  main { max-width:520px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:1.3rem; margin:0 0 4px; } p { color:#96bccf; margin:0 0 14px; font-size:.9rem; }
+  img { width:100%; border-radius:14px; margin-bottom:12px; box-shadow:0 8px 24px rgba(0,0,0,.35); }
+  textarea { width:100%; box-sizing:border-box; min-height:120px; border-radius:12px; border:1px solid #2a5a74; background:#0a2a42; color:#ecf8ff; padding:12px; font:inherit; }
+  button, a.btn { display:block; width:100%; box-sizing:border-box; text-align:center; border:0; border-radius:14px; padding:14px; margin-top:12px; font:800 1rem system-ui; cursor:pointer; text-decoration:none; }
+  .main { background:linear-gradient(135deg,#f58529,#dd2a7b 55%,#8134af); color:#fff; } .alt { background:#12a4c0; color:#021b24; } .ghost { background:#11405f; color:#ecf8ff; }
+  #msg { text-align:center; margin-top:10px; }
+</style>
+</head>
+<body>
+<main id="m"><p>Load ho raha hai… ⏳</p></main>
+<script src="js/config.js"></script>
+<script>
+(async () => {
+  const m = document.getElementById('m');
+  const id = new URLSearchParams(location.search).get('id') || '';
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  let d;
+  try { d = await (await fetch(VS_CONFIG.API + '/api/share/' + encodeURIComponent(id))).json(); }
+  catch (_) { d = { success: false, message: 'Server se connect nahi ho paaya. Internet check karke page refresh karein.' }; }
+  m.textContent = '';
+  if (!d.success) { m.append(el('h1', { textContent: '😕 Nahi mila' }), el('p', { textContent: d.message || '' })); return; }
+  m.append(el('h1', { textContent: '📲 ' + d.title }), el('p', { textContent: 'Neeche ke button se Instagram (ya koi bhi app) par share karein.' }));
+  d.images.forEach(u => m.append(el('img', { src: u, alt: 'Likhai ki photo' })));
+  const files = await Promise.all(d.images.map(async (u, i) => new File([await (await fetch(u)).blob()], `vidyasagar-${i + 1}.jpg`, { type: 'image/jpeg' })));
+  const msg = el('p', { id: 'msg' });
+  if (files.length && navigator.canShare && navigator.canShare({ files })) {
+    const b = el('button', { className: 'main', textContent: '📷 Instagram / share karein' });
+    b.onclick = () => navigator.share({ files }).catch(() => {});
+    m.append(b);
+  }
+  if (d.images.length) {
+    const b = el('button', { className: 'alt', textContent: '⬇️ Photo save karein' });
+    b.onclick = () => d.images.forEach((u, i) => { const a = el('a', { href: u, download: `vidyasagar-${i + 1}.jpg` }); document.body.append(a); a.click(); a.remove(); });
+    m.append(b);
+  }
+  if (d.text) {
+    const t = el('textarea', { value: d.text, readOnly: true });
+    const c = el('button', { className: 'ghost', textContent: '📋 Text copy karein' });
+    c.onclick = async () => { try { await navigator.clipboard.writeText(d.text); msg.textContent = 'Copy ho gaya ✅'; } catch (_) { t.select(); msg.textContent = 'Text select hai - copy dabayein'; } };
+    m.append(t, c);
+  }
+  m.append(el('a', { className: 'btn ghost', href: 'https://www.instagram.com/', textContent: 'Instagram kholein ↗' }), msg);
+})();
+</script>
+</body>
+</html>
