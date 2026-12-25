@@ -8,7 +8,7 @@
  *   - Universal Search (Ctrl+K ya 🔍): features, quiz subjects, typing exams, videos - sab ek jagah.
  *   - Home dashboard: "Wahin se shuru karo" rail, streak aur daily goal (localStorage).
  */
-window.NAV_GROUP = { home: 'home', quiz: 'learn', typing: 'learn', writer: 'learn', player: 'player', games: 'games' };
+window.NAV_GROUP = { home: 'home', quiz: 'learn', typing: 'learn', writer: 'learn', player: 'player', games: 'games', premium: 'premium' };
 
 const HubModule = (() => {
   const LEARN = [
@@ -90,6 +90,43 @@ const HubModule = (() => {
       { c: 't-type', i: '⌨️', b: 'Typing test', s: 'WPM naapo, exam ki taiyari', go: "HubModule.goLearn('typing')" },
       { c: 't-quiz', i: '📝', b: 'Quiz khelo', s: 'Subject chuno, practice karo', go: "HubModule.goLearn('quiz')" });
     $('v4-continue').innerHTML = cards.map(x => `<button class="v4-card ${x.c}" onclick="${x.go}"><i>${x.i}</i><b>${x.b}</b><span>${x.s}</span></button>`).join('');
+    renderExtras();
+  }
+
+  // ── Home ke naye hisse: vishay, suvichar, aaj ka kota ──
+  const QUOTES = [
+    'Roz ka ek panna, saal bhar mein ek poori kitaab.',
+    'Jo sawaal aaj mushkil lagta hai, wahi kal aapki taakat banta hai.',
+    'Samundar boond-boond se bharta hai, safalta bhi.',
+    'Dheere chalo, par roz chalo.',
+    'Galti is baat ka saboot hai ki aap koshish kar rahe ho.',
+    'Kitaab band karne ke baad jo yaad rahe, wahi asli padhai hai.',
+    'Tez hona zaroori nahi, tikna zaroori hai.',
+    'Jigyasa hi sabse pehla guru hai.',
+    'Aaj ka thoda abhyas, result wale din ka bada sukoon.',
+    'Mobile haath mein hai to use seekhne ka auzaar banao.',
+  ];
+  let _quotaAt = 0, _homeSubj = null;
+  async function renderExtras() {
+    const q = $('os-quote-text');
+    if (q) q.textContent = QUOTES[Math.floor((Date.now() + 19800000) / 864e5) % QUOTES.length];
+    if (typeof Premium !== 'undefined' && Date.now() - _quotaAt > 15000) { _quotaAt = Date.now(); Premium.refreshQuota(); }
+    const box = $('os-subjects');
+    if (!box || box.childElementCount) return;
+    try {
+      _homeSubj = _homeSubj || (await (await fetch('data/subjects.json')).json()).subjects;
+      if (box.childElementCount) return;
+      box.innerHTML = _homeSubj.map(s => `<button class="os-subj os-tilt" data-subj="${esc(s.id)}"><i>${s.emoji}</i><b>${esc(s.name)}</b></button>`).join('');
+      box.addEventListener('click', e => {
+        const b = e.target.closest('[data-subj]'); if (!b) return;
+        const sub = _homeSubj.find(x => x.id === b.dataset.subj);
+        if (sub && typeof QuizModule !== 'undefined') { switchTab('quiz'); QuizModule.openCategory(sub); }
+      });
+    } catch (_) {}
+  }
+  function askAI(text) {
+    if (typeof openAIChat === 'function') openAIChat();
+    setTimeout(() => { const i = $('ai-inp'); if (i) { i.value = text; i.dispatchEvent(new Event('input')); i.focus(); } }, 320);
   }
 
   async function resumeWatch() {
@@ -103,6 +140,7 @@ const HubModule = (() => {
     { icon: '📝', t: 'Quiz Practice', h: 'Subjects · states', kw: 'quiz mcq practice test question gk', run: () => goLearn('quiz') },
     { icon: '⌨️', t: 'Typing Exams', h: 'SSC · Railway · Court…', kw: 'typing wpm speed exam hindi english', run: () => goLearn('typing') },
     { icon: '✍️', t: 'Writer (kitaab se likho)', h: 'Photo se match + live speed', kw: 'writer likho book kitab ocr photo practice copy', run: () => goLearn('writer') },
+    { icon: '👑', t: 'Premium', h: 'Wood · Diamond · Elite', kw: 'premium plan gift card buy unlimited download theme', run: () => switchTab('premium') },
     { icon: '🎬', t: 'Watch', h: 'Fast web player', kw: 'watch video player movie series', run: () => switchTab('player') },
     { icon: '🎮', t: 'Games', h: 'Solo · Online · Ranks', kw: 'game play ludo number word', run: () => switchTab('games') },
     { icon: '🤖', t: 'AI Study Buddy', h: 'Kuch bhi poochho', kw: 'ai chat buddy help doubt', run: () => { if (typeof openChatList === 'function') openChatList(); } },
@@ -204,5 +242,5 @@ const HubModule = (() => {
   function init() { if (_inited) return; _inited = true; renderSegs(); _bind(); _mirrorAvatar(); renderHome(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 
-  return { openLearn, goLearn, openMe, onTab, renderSegs, renderHome, noteActivity, openSearch, closeSearch, resumeWatch, _build, _ensureIndex };
+  return { openLearn, goLearn, openMe, onTab, askAI, renderSegs, renderHome, noteActivity, openSearch, closeSearch, resumeWatch, _build, _ensureIndex };
 })();

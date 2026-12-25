@@ -30,7 +30,8 @@ window.escapeHtml = escapeHtml;
 // FEATURE (naya): premium user ke naam ke bagal diamond badge - profile.js
 // aur social.js dono isi ek jagah se lete hain, taaki design kabhi
 // alag-alag na ho jaaye do jagah.
-function premiumBadgeHtml(isPremium) {
-  return isPremium ? '<span title="Premium Member" style="margin-left:6px;font-size:.85em">💎</span>' : '';
+function premiumBadgeHtml(isPremium, tier) {
+  if (!isPremium) return '';
+  return window.Premium ? Premium.badge(tier || 'diamond') : '<span title="Premium Member" style="margin-left:6px">💎</span>';
 }
 window.premiumBadgeHtml = premiumBadgeHtml;

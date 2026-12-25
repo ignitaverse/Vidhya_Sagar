@@ -63,7 +63,22 @@ const QuizModule = (() => {
     }));
   }
   function loadProgress(){try{const r=localStorage.getItem(progKey());return r?JSON.parse(r):null;}catch{return null;}}
-  function clearProgress(){localStorage.removeItem(progKey());}
+  function clearProgress(){localStorage.removeItem(progKey());localStorage.removeItem(progKey()+'_pend');}
+
+  /* Jo set mil chuka (aur kota mein gin chuka) uske bache sawaal - bahar jaakar wapas aane par
+     yahi dikhte hain, kota dobara nahi katta. */
+  function keepPending(batch,from){
+    const rest=(batch.data||[]).slice(from);
+    if(rest.length)localStorage.setItem(progKey()+'_pend',JSON.stringify({data:rest,remaining:batch.remaining}));
+    else localStorage.removeItem(progKey()+'_pend');
+  }
+  function savedBatch(){
+    try{const b=JSON.parse(localStorage.getItem(progKey()+'_pend')||'null');
+      if(!b?.data?.length)return null;
+      const seen=new Set(quizState.seenIds);const data=b.data.filter(q=>!seen.has(q.id));
+      return data.length?{data,remaining:b.remaining}:null;
+    }catch{return null;}
+  }
 
   async function loadSubjects(){
     try{
@@ -166,8 +181,13 @@ const QuizModule = (() => {
     document.getElementById('q-explain').classList.add('hidden');
     document.getElementById('q-review-banner').style.display='none';
     try{
-      const d=await fetchBatch();
-      if(d.exhausted||!d.data?.length){clearProgress();showResult();return;}
+      let d=savedBatch();
+      if(!d){
+        d=await fetchBatch();
+        if(d.exhausted||!d.data?.length){clearProgress();showResult();return;}
+        if(window.Premium&&!(await Premium.consumeQuiz())){stopTimer();closeSubScreen('screen-quiz-active');return;}
+        keepPending(d,0);
+      }
       questions=d.data;currentQ=0;
       if(!quizState.total)quizState.total=(d.remaining||0)+quizState.seenIds.length+questions.length;
       quizState.isLast=d.remaining===0;
@@ -254,6 +274,7 @@ const QuizModule = (() => {
     quizState.answered++;
     prevQuestions.push({q,chosen:idx,correct,qNum:quizState.answered});
     saveProgress();
+    keepPending({data:questions,remaining:quizState.isLast?0:undefined},currentQ+1);
     if(q.description?.trim()){
       document.getElementById('explain-text').textContent=q.description;
       document.getElementById('q-explain').classList.remove('hidden');

@@ -21,7 +21,9 @@ const WriterModule = (() => {
     img: null, rotation: 0, imgName: '',
     src: '', result: null, overrides: new Set(), opts: { ignoreCase: true, ignorePunct: true },
     saved: false, ocrBusy: false,
+    ref: '', photoFirst: false,   // ref = kitaab ka text (live jaanch)
   };
+  let _liveT = null;
   let _tessPromise = null;
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -46,6 +48,16 @@ const WriterModule = (() => {
     ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
     ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
     drop.addEventListener('drop', e => _pickFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]));
+    const spell = $('wr-spell');
+    spell.checked = localStorage.getItem('vs_writer_spell') === '1';
+    area.spellcheck = spell.checked;
+    spell.addEventListener('change', () => {
+      area.spellcheck = spell.checked;
+      localStorage.setItem('vs_writer_spell', spell.checked ? '1' : '0');
+      const v = area.value; area.value = ''; area.value = v; area.focus();   // browser ko dobara check karne par majboor
+    });
+    area.addEventListener('scroll', () => { $('wr-hl').scrollTop = area.scrollTop; });
+    window.addEventListener('resize', () => _paintLive());
     $('wr-case').addEventListener('change', e => { S.opts.ignoreCase = !e.target.checked; _recompare(); });
     $('wr-punct').addEventListener('change', e => { S.opts.ignorePunct = !e.target.checked; _recompare(); });
     $('wr-diff').addEventListener('click', e => {
@@ -61,6 +73,7 @@ const WriterModule = (() => {
   function _setStep(step) {
     S.step = step;
     ['write', 'photo', 'result'].forEach(s => $('wr-step-' + s).classList.toggle('active', s === step));
+    $('wr-match').hidden = S.photoFirst; $('wr-live-go').hidden = !S.photoFirst;
     document.querySelectorAll('#wr-steps [data-s]').forEach(d => {
       const order = ['write', 'photo', 'result'];
       d.classList.toggle('on', d.dataset.s === step);
@@ -91,6 +104,73 @@ const WriterModule = (() => {
     S.meter.key(area.value.length);
     _saveDraft();
     _tick();
+    if (S.ref) { clearTimeout(_liveT); _liveT = setTimeout(_paintLive, 180); }
+    $('wr-hl').scrollTop = area.scrollTop;
+  }
+
+  // ───────────────────────── live jaanch: hari/laal line ─────────────────────────
+  function _paintLive() {
+    const area = $('wr-area'), hl = $('wr-hl'), bar = $('wr-check');
+    if (!area || !hl) return;
+    bar.hidden = !S.ref;
+    if (!S.ref) { hl.textContent = ''; return; }
+    const cs = getComputedStyle(area);
+    ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight', 'textAlign', 'wordSpacing']
+      .forEach(k => { hl.style[k] = cs[k]; });
+    hl.style.width = area.clientWidth + 'px';
+    hl.style.height = area.clientHeight + 'px';
+    const text = area.value;
+    // sirf poore ho chuke words (aakhri word abhi likh rahe hain to baad mein)
+    const done = /[\s.,;:!?।]$/.test(text) ? text : text.replace(/\S+$/, '');
+    const res = WriterCore.compare(S.ref, done, S.opts);
+    const words = [...done.matchAll(/\S+/g)].filter(m => WriterCore.tokenize(m[0], S.opts).length);
+    const marks = [];
+    let w = 0, skipped = false, ok = 0, bad = 0, lastBad = null, lastType = '';
+    for (const it of res.items) {
+      if (it.type === 'tail') continue;
+      if (it.type === 'missing') { skipped = true; continue; }
+      const m = words[w++];
+      if (!m) break;
+      const good = it.type === 'correct';
+      good ? ok++ : bad++;
+      if (!good) lastBad = it;
+      lastType = it.type;
+      marks.push({ at: m.index, len: m[0].length, cls: (good ? 'ok' : 'bad') + (skipped ? ' skip' : '') });
+      skipped = false;
+    }
+    let html = '', pos = 0;
+    for (const x of marks) {
+      html += esc(text.slice(pos, x.at)) + `<span class="${x.cls}">${esc(text.slice(x.at, x.at + x.len))}</span>`;
+      pos = x.at + x.len;
+    }
+    hl.innerHTML = html + esc(text.slice(pos)) + '\n ';
+    hl.scrollTop = area.scrollTop;
+    const total = WriterCore.tokenize(S.ref, S.opts).length;
+    $('wr-check-count').innerHTML = `<b class="g">✓ ${ok} sahi</b> · <b class="r">✗ ${bad} galat</b> · ${ok + bad}/${total} words`;
+    $('wr-check-last').innerHTML = lastBad && lastType !== 'correct'
+      ? (lastBad.type === 'wrong' ? `<b class="r">${esc(lastBad.typed)}</b> → <b class="g">${esc(lastBad.src)}</b>` : `<b class="r">${esc(lastBad.typed)}</b> kitaab mein nahi`)
+      : '';
+  }
+
+  function startPhotoFirst() {
+    S.photoFirst = true;
+    _setStep('photo');
+    $('wr-done-sum').textContent = 'Pehle kitaab ke page ki photo do, phir likhte waqt har word par hari/laal line dikhegi.';
+  }
+  function startLive() {
+    const src = $('wr-src').value;
+    if (!src.trim()) { toast('Pehle photo se text padho (ya neeche paste karo)', 'warn'); return; }
+    S.ref = src; S.photoFirst = false; S.finished = false;
+    _setStep('write');
+    _paintLive();
+    toast('Live jaanch ON - likhna shuru karo', 'success');
+    $('wr-area').focus();
+  }
+  function sendToPhone() {
+    const text = (S.step === 'result' ? S.typed : $('wr-area').value).trim();
+    if (!text) { toast('Pehle kuch likho ✍️', 'warn'); return; }
+    if (typeof Handoff === 'undefined') { toast('Share load nahi hua, page refresh karein', 'error'); return; }
+    Handoff.open({ title: 'Meri likhai', text });
   }
 
   function _tick() {
@@ -126,12 +206,12 @@ const WriterModule = (() => {
   function reset(confirmFirst) {
     if (confirmFirst && $('wr-area').value.trim() && !confirm('Ab tak ka likha hua hat jayega. Naya shuru karein?')) return;
     S.meter.reset(); S.startWall = 0; S.paused = false; S.finished = false; S.typed = ''; S.activeMs = 0;
-    S.result = null; S.overrides = new Set(); S.saved = false; S.src = '';
+    S.result = null; S.overrides = new Set(); S.saved = false; S.src = ''; S.ref = ''; S.photoFirst = false;
     const area = $('wr-area'); area.value = ''; area.readOnly = false;
     $('wr-pause').textContent = '⏸ Pause'; $('wr-paper').classList.remove('paused');
     $('wr-src').value = ''; $('wr-ocr-conf').textContent = '';
     try { localStorage.removeItem(LS_DRAFT); } catch (_) {}
-    _setStep('write'); _tick();
+    _setStep('write'); _tick(); _paintLive();
   }
 
   function done(auto) {
@@ -140,12 +220,13 @@ const WriterModule = (() => {
     if (S.paused) { S.paused = false; $('wr-paper').classList.remove('paused'); area.readOnly = false; }
     S.finished = true; S.typed = typed; S.activeMs = S.meter.finalMs();
     $('wr-done-sum').textContent = `${countWords(typed)} words · ${Math.round(S.meter.chars / 5 / Math.max(S.activeMs / 60000, 1 / 600))} WPM (gross) · ${fmt(S.activeMs)}`;
+    if (S.ref) { $('wr-src').value = S.ref; compare(); return; }   // photo pehle hi di thi
     if (auto) toast('⏱ Time poora! Ab photo do', 'info');
     _setStep('photo');
   }
 
   function backToWrite() {
-    S.finished = false;
+    S.finished = false; S.photoFirst = false;
     _setStep('write'); $('wr-area').focus();
   }
 
@@ -226,11 +307,39 @@ const WriterModule = (() => {
     box.querySelector('span').textContent = text;
   }
 
+  async function _aiOcr() {
+    const lang = $('wr-ocr-lang').value || 'eng';
+    const image = _renderCanvas(1800).toDataURL('image/jpeg', 0.85);
+    const r = await fetch(VS_CONFIG.API + '/api/ai/ocr', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ image, lang: lang === 'hin' ? 'hi' : lang === 'hin+eng' ? 'mix' : 'en' }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!d.success) throw new Error(d.message || 'AI available nahi');
+    return WriterCore.cleanOcr(d.text || '');
+  }
+
+  function _ocrDone(text, note) {
+    $('wr-src').value = text;
+    $('wr-ocr-conf').textContent = text ? note : '';
+    _progress(1, text ? 'Ho gaya ✅' : 'Text nahi mila');
+    if (!text) toast('Photo se text nahi mila - seedha aur roshni mein photo lo', 'warn');
+    else toast(`${countWords(text)} words mile`, 'success');
+  }
+
   async function runOcr() {
     if (S.ocrBusy) return;
     if (!S.img) { toast('Pehle photo chuno', 'warn'); return; }
     S.ocrBusy = true; $('wr-ocr-go').disabled = true;
+    $('wr-engine').textContent = '';
     try {
+      if (typeof token !== 'undefined' && token) {
+        try {
+          _progress(0.4, '✨ AI photo padh raha hai…');
+          _ocrDone(await _aiOcr(), '✨ AI ne padha - ek nazar daal lein');
+          return;
+        } catch (e) { $('wr-engine').textContent = `AI nahi chala (${e.message}) - phone wala OCR chala rahe hain.`; }
+      } else $('wr-engine').textContent = '💡 Login karne par AI se kaafi zyada sahi text milta hai.';
       _progress(0.02, 'OCR engine load ho raha hai…');
       const T = await _loadTesseract();
       const c = _renderCanvas(OCR_MAX_SIDE), g = c.getContext('2d');
@@ -246,13 +355,7 @@ const WriterModule = (() => {
           }
         },
       });
-      const text = WriterCore.cleanOcr(res.data.text || '');
-      $('wr-src').value = text;
-      const conf = Math.round(res.data.confidence || 0);
-      $('wr-ocr-conf').textContent = text ? `OCR bharosa ~${conf}% - galti dikhe to neeche theek kar lo` : '';
-      _progress(1, text ? 'Ho gaya ✅' : 'Text nahi mila');
-      if (!text) toast('Photo se text nahi mila - seedha aur roshni mein photo lo, ya text khud paste karo', 'warn');
-      else toast(`${countWords(text)} words mile`, 'success');
+      _ocrDone(WriterCore.cleanOcr(res.data.text || ''), `OCR bharosa ~${Math.round(res.data.confidence || 0)}% - galti dikhe to neeche theek kar lo`);
     } catch (e) {
       _progress(0, '');
       $('wr-ocr-progress').hidden = true;
@@ -340,6 +443,7 @@ const WriterModule = (() => {
 
   return {
     init, onShow, onHide, setLang, done, reset, togglePause, backToWrite, rotate, runOcr, compare, share, toggleFocus, pasteSource,
+    startPhotoFirst, startLive, sendToPhone,
     goPhoto: () => { if (S.typed) _setStep('photo'); else done(); },
     editSource: () => _setStep('photo'),
     _state: () => S,

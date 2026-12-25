@@ -15,6 +15,10 @@ const PlayerModule = (() => {
   let _currentQuery = '';
   let _searchTimer = null;
   let _loading = false;
+  let _session = null;       // VSMedia: file ke andar ke audio/subtitle tracks
+  let _localFile = null;     // local video (tracks padhne ke liye File chahiye)
+  let _recentTitle = null;   // Recent ring + resume ke liye
+  let _resumeAt = 0, _savedAt = 0;
 
   /* ── Visitor ID (login nahi hai, isliye browser me persist karte hain) ── */
   function _getVisitorId() {
@@ -119,8 +123,7 @@ const PlayerModule = (() => {
     }).join('');
   }
 
-  /* ── Play (pehli baar anonymous, dusri baar se login zaroori) ── */
-  const FREE_WATCH_FLAG = 'vs_player_used_free_watch';
+  /* ── Play: roz ki limit server ginta hai (guest 1, login 3, Premium unlimited) ── */
   let _currentItem = null; // abhi khula hua catalog item (language/up-next ke liye)
   // FEATURE (naya, language-switch fix ke liye zaroori): is session mein
   // abhi jo video khula hai wo 'anon' (free-watch) ya 'member' (login+
@@ -129,6 +132,35 @@ const PlayerModule = (() => {
   // hai, poora gate (free-watch-flag / cooldown-check) dobara nahi.
   let _lastWatchMode = null;
 
+  async function _requestDirect(title, language) {
+    const res = await fetch(_api('/api/web-watch'), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: title, visitor_id: _getVisitorId(), language: language }),
+    });
+    return { data: await res.json(), mode: 'anon' };
+  }
+  async function _requestStream(title, language) {
+    const tok = (typeof token !== 'undefined' && token) ? token : '';
+    const headers = { 'Content-Type': 'application/json' };
+    if (tok) headers.Authorization = 'Bearer ' + tok;
+    try {
+      const res = await fetch((VS_CONFIG.API || '').replace(/\/$/, '') + '/api/player/watch', {
+        method: 'POST', headers,
+        body: JSON.stringify({ title: title, language: language, visitorId: _getVisitorId() }),
+        signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data.success) return { data, mode: tok ? 'member' : 'anon' };
+      if (data.reason === 'limit') return { limit: true, data };
+      // backend purana/so raha ho to guest ke liye video phir bhi chale (bot seedha)
+      if (!tok && (res.status === 401 || res.status >= 500)) return _requestDirect(title, language);
+      return { data };
+    } catch (e) {
+      if (!tok) return _requestDirect(title, language);
+      throw e;
+    }
+  }
+
   async function playTitle(title, opts) {
     if (!title) return;
     opts = opts || {};
@@ -136,70 +168,33 @@ const PlayerModule = (() => {
     const banner = document.getElementById('pl-cooldown-banner');
     if (banner) banner.classList.add('hidden');
     _currentItem = _items.find(it => it.name === title) || null;
-
-    const usedFreeAlready = localStorage.getItem(FREE_WATCH_FLAG) === '1';
-
-    if (!usedFreeAlready) {
-      // Pehla, anonymous watch - login zaroori nahi.
-      try {
-        const res = await fetch(_api('/api/web-watch'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: title, visitor_id: _getVisitorId(), language: language }),
-        });
-        const data = await res.json();
-
-        if (data.success) {
-          localStorage.setItem(FREE_WATCH_FLAG, '1');
-          _lastWatchMode = 'anon';
-          _openPlayer(_api(data.stream_url), title, data.file_size);
-          return;
-        }
-        if (data.reason === 'login_required') {
-          // Backend ke hisaab se bhi free watch use ho chuka hai (jaise
-          // kisi doosre tab/session se) - local flag sync kar ke aage
-          // login-flow mein badh jaate hain.
-          localStorage.setItem(FREE_WATCH_FLAG, '1');
-        } else {
-          _toast(data.message || 'Ye video abhi available nahi hai।', 'error');
-          return;
-        }
-      } catch (e) {
-        console.warn('[Player] anonymous watch failed:', e.message);
-        _toast('Kuch gadbad hui, dobara try karein।', 'error');
-        return;
-      }
-    }
-
-    // Doosri baar se - login zaroori.
-    if (typeof token === 'undefined' || !token) {
-      _toast('Pehla video free tha 🎉 - agla video dekhne ke liye login/signup karo (bilkul free hai)।', 'info');
-      if (typeof openAuth === 'function') openAuth('login');
-      return;
-    }
-
     try {
-      const res = await fetch((VS_CONFIG.API || '').replace(/\/$/, '') + '/api/player/watch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-        body: JSON.stringify({ title: title, language: language }),
-      });
-      const data = await res.json();
-
+      const r = await _requestStream(title, language);
+      if (r.limit) { window.Premium?.showLimit('movie'); return; }
+      const data = r.data;
       if (data.success) {
-        _lastWatchMode = 'member';
+        _lastWatchMode = r.mode;
+        const thumb = _currentItem?.thumb_id || window.RecentRing?.get(title)?.th;
         _openPlayer(_api(data.stream_url), title, data.file_size);
+        _recentTitle = title;
+        window.RecentRing?.add(title, thumb);
+        window.Premium?.refreshQuota();
         return;
       }
-      if (data.reason === 'cooldown') {
-        _showCooldown(data.next_allowed_at);
-      } else {
-        _toast(data.message || 'Ye video abhi available nahi hai।', 'error');
-      }
+      if (data.reason === 'login_required') {
+        _toast('Aage dekhne ke liye free login/signup karein 🎉', 'info');
+        if (typeof openAuth === 'function') openAuth('login');
+      } else if (data.reason === 'cooldown') _showCooldown(data.next_allowed_at);
+      else _toast(data.message || 'Ye video abhi available nahi hai।', 'error');
     } catch (e) {
-      console.warn('[Player] member watch failed:', e.message);
+      console.warn('[Player] watch failed:', e.message);
       _toast('Kuch gadbad hui, dobara try karein।', 'error');
     }
+  }
+
+  async function playRecent(title) {
+    if (!_items.length) { try { await loadCatalog(''); } catch (_) {} }
+    return playTitle(title);
   }
 
   function _showCooldown(nextAllowedAt) {
@@ -221,56 +216,23 @@ const PlayerModule = (() => {
     banner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  // FIX (real bug): pehle language-panel se koi language chunte hi wapas
-  // playTitle() call hota tha - jo poora gate (FREE_WATCH_FLAG check,
-  // "pehla video free tha, login karo" wala alert) FIR SE chala deta tha,
-  // chahe user isi title ko ABHI-ABHI legitimately unlock kar chuka ho.
-  // Matlab: agar wo anonymous user apna EK free-watch pehle hi use kar
-  // chuka tha (isi video ko kholne mein), to sirf AUDIO LANGUAGE badalne
-  // par bhi "login karo" wala prompt aa jaata - confusing aur galat, kyuki
-  // ye naya video nahi hai. Ab language-switch usi WATCH-MODE ('anon' ya
-  // 'member', jo pehle se is title ko unlock kar chuka hai) ko seedha
-  // dobara istemaal karta hai, poora gate dobara nahi chalata.
+  // Language badalna: wahi video dobara nahi ginti (server title se pehchanta hai)
   async function _switchLanguage(lang) {
     if (!_currentItem) return;
-    const title = _currentItem.name;
-
-    if (_lastWatchMode !== 'anon' && _lastWatchMode !== 'member') {
-      // Safety net - kabhi is state mein aana nahi chahiye (lang button
-      // sirf _currentItem set hone par hi dikhta hai, dekho
-      // _updateLangButton), lekin agar aa bhi jaaye to poore flow se
-      // (sahi gating ke saath) guzarna behtar hai chup-chaap fail hone se.
-      return playTitle(title, { language: lang });
-    }
-
+    const title = _currentItem.name, item = _currentItem;
     try {
-      let data;
-      if (_lastWatchMode === 'member') {
-        if (typeof token === 'undefined' || !token) return playTitle(title, { language: lang });
-        const res = await fetch((VS_CONFIG.API || '').replace(/\/$/, '') + '/api/player/watch', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
-          body: JSON.stringify({ title: title, language: lang }),
-        });
-        data = await res.json();
-      } else {
-        const res = await fetch(_api('/api/web-watch'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title: title, visitor_id: _getVisitorId(), language: lang }),
-        });
-        data = await res.json();
-      }
-
+      const r = await _requestStream(title, lang);   // wahi title - limit dobara nahi ginti
+      if (r.limit) { window.Premium?.showLimit('movie'); return; }
+      const data = r.data;
       if (data.success) {
+        _lastWatchMode = r.mode;
+        _currentItem = item;
         _openPlayer(_api(data.stream_url), title, data.file_size);
+        _recentTitle = title;
         return;
       }
-      if (data.reason === 'cooldown') {
-        _showCooldown(data.next_allowed_at);
-      } else {
-        _toast(data.message || 'Is language mein video load nahi ho paayi।', 'error');
-      }
+      if (data.reason === 'cooldown') _showCooldown(data.next_allowed_at);
+      else _toast(data.message || 'Is language mein video load nahi ho paayi।', 'error');
     } catch (e) {
       console.warn('[Player] language switch failed:', e.message);
       _toast('Language switch nahi ho paaya, dobara try karein।', 'error');
@@ -539,7 +501,15 @@ const PlayerModule = (() => {
     const loadingEl = document.getElementById('pl-video-loading');
     const pctEl = document.getElementById('pl-video-loading-pct');
     if (!modal || !video) return;
+    _saveProgress();
     _currentStreamUrl = streamUrl;
+    _recentTitle = null;
+    _session?.destroy();
+    _session = window.VSMedia ? new VSMedia.Session(video, streamUrl.startsWith('blob:') && _localFile ? _localFile : streamUrl,
+      document.getElementById('pl-subs')) : null;
+    const seen = window.RecentRing?.get(title);
+    _resumeAt = seen && seen.pos > 30 ? seen.pos : 0;
+    _paintDownloadLock();
     if (titleEl) titleEl.textContent = title;
     if (sizeEl) {
       const label = _formatFileSize(fileSizeBytes);
@@ -653,6 +623,12 @@ const PlayerModule = (() => {
     video.crossOrigin = 'anonymous';
     video.src = _currentStreamUrl;
     video.load();
+    if (_resumeAt) {
+      const at = _resumeAt; _resumeAt = 0;
+      video.addEventListener('loadedmetadata', () => {
+        if (at < video.duration - 30) { video.currentTime = at; _toast('▶ ' + _formatTime(at) + ' se aage chala rahe hain', 'info'); }
+      }, { once: true });
+    }
     video.play().catch(() => { /* autoplay block ho sakta hai - controls se chala sakte hain */ });
     _startStallWatchdog(video);
   }
@@ -709,8 +685,22 @@ const PlayerModule = (() => {
     window.location.href = `intent:${absUrl}#Intent;type=video/*;end`;
   }
 
+  function _premiumOnly() {
+    if (window.Premium?.isPremium()) return true;
+    if (window.Premium) Premium.showLimit('download');
+    else _toast('⬇️ Download sirf Premium members ke liye hai', 'info');
+    return false;
+  }
+  function _paintDownloadLock() {
+    const free = !window.Premium?.isPremium();
+    document.querySelectorAll('#pl-ctrl-download, [data-action="download"], [data-action="copy"]').forEach(el => el.classList.toggle('pl-lock', free));
+    const video = document.getElementById('pl-video');
+    if (video) video.setAttribute('controlsList', free ? 'nodownload' : '');
+    document.getElementById('pl-ctrl-download')?.classList.toggle('hidden', (_currentStreamUrl || '').startsWith('blob:'));
+  }
+
   function _downloadCurrentVideo() {
-    if (!_currentStreamUrl) return;
+    if (!_currentStreamUrl || !_premiumOnly()) return;
     // FIX: cross-origin video URL par `<a download>` attribute browsers
     // ignore kar dete hain (sirf same-origin par kaam karta hai) - isliye
     // seedha stream URL par ?download=1 laga kar navigate karte hain;
@@ -722,7 +712,7 @@ const PlayerModule = (() => {
   }
 
   async function _copyStreamLink() {
-    if (!_currentStreamUrl) return;
+    if (!_currentStreamUrl || !_premiumOnly()) return;
     const absUrl = new URL(_currentStreamUrl, window.location.href).href;
     try {
       await navigator.clipboard.writeText(absUrl);
@@ -751,21 +741,36 @@ const PlayerModule = (() => {
     tiles.push('<button type="button" class="pl-fav-tile" data-action="download"><span class="pl-fav-icon">⬇️</span>Download</button>');
     tiles.push('<button type="button" class="pl-fav-tile" data-action="copy"><span class="pl-fav-icon">🔗</span>Copy Link</button>');
     grid.innerHTML = tiles.join('');
+    _paintDownloadLock();
   }
 
-  function _updateLangButton(item) {
-    const btn = document.getElementById('pl-ctrl-lang');
+  const _pick = (attrs, label, on) => `<div class="pl-pick-item${on ? ' active' : ''}" ${attrs}>${label}</div>`;
+  const _note = t => `<div class="pl-pick-note">${t}</div>`;
+  function _updateLangButton() {
     const panel = document.getElementById('pl-lang-panel');
-    if (!btn || !panel) return;
-    const langs = (item && Array.isArray(item.languages)) ? item.languages.filter(Boolean) : [];
-    if (langs.length > 1) {
-      btn.classList.remove('hidden');
-      panel.innerHTML = langs.map(l => `<div class="pl-pick-item" data-lang="${_esc(l)}">${_esc(l)}</div>`).join('');
-    } else {
-      btn.classList.add('hidden');
-      panel.classList.add('hidden');
-      panel.innerHTML = '';
-    }
+    if (panel) { panel.classList.add('hidden'); panel.innerHTML = ''; }
+    document.getElementById('pl-ctrl-lang')?.classList.remove('hidden');
+  }
+
+  async function _populateLangPanel(panel) {
+    const s = _session, langs = ((_currentItem && _currentItem.languages) || []).filter(Boolean);
+    const files = langs.length > 1 ? '<div class="pl-pick-head">Doosri language ki file</div>' + langs.map(l => _pick(`data-lang="${_esc(l)}"`, _esc(l))).join('') : '';
+    const head = '<div class="pl-pick-head">Audio (is file ke andar)</div>';
+    panel.innerHTML = head + _note('Dhundh rahe hain…') + files;
+    let body = '';
+    try {
+      const native = s?.nativeAudio();
+      if (native) body = native.map((t, i) => _pick(`data-audio="${i}"`, _esc(t.label || t.language || `Audio ${i + 1}`), t.enabled)).join('');
+      else if (s) {
+        const p = await s.probe();
+        body = p.audio.map(a => a.ok
+          ? _pick(`data-audio="${a.id}"`, `${_esc(a.label)} <small>${_esc(a.hint)}</small>`, s.audioId === a.id)
+          : _pick('data-audio-bad="1"', `${_esc(a.label)} <small>${_esc(a.hint)} · VLC mein</small>`)).join('');
+        if (!p.audio.length) body = _note(p.type ? 'Audio track ki jaankari nahi mili.' : 'Is format ke tracks padhe nahi ja sakte.');
+        else if (p.audio.length === 1) body += _note('Is file mein ek hi audio hai.');
+      }
+    } catch (e) { console.warn('[tracks]', e); body = _note('File ke andar ke tracks nahi padh paaye.'); }
+    if (_session === s) panel.innerHTML = head + body + files;
   }
 
   /* ── FEATURE (naya): Settings gear - Play Speed / Aspect Ratio /
@@ -826,6 +831,7 @@ const PlayerModule = (() => {
 
   function _applySubtitleOffset(deltaSec) {
     _subtitleOffsetSec = deltaSec;
+    if (_session) { _session.offset = deltaSec; _session.paint(); }
     const video = document.getElementById('pl-video');
     if (!video || !_subtitleOriginalCues) return;
     const tracks = video.textTracks;
@@ -978,48 +984,31 @@ const PlayerModule = (() => {
     });
   }
 
-  /* ── FEATURE (rebuilt): Captions/Subtitles ── pehle ye button sirf
-     video.textTracks[0] ko on/off karta tha (koi choice nahi, koi label
-     nahi). Ab poori list dikhate hain agar file ke andar embedded WebVTT/
-     TTML tracks hon.
-     ZAROORI LIMITATION (transparently note kar rahe hain): browsers
-     zyadatar Telegram-se-aayi MP4/MKV files ke andar muxed .srt/.ass
-     subtitles ko HTML5 <video> ke textTracks se EXPOSE nahi karte - ye
-     sirf tab kaam karta hai jab file mein WebVTT jaisa browser-native
-     format embed ho, jo bahut kam hota hai. Alag-alag language ki asli
-     subtitle FILES chunne ke liye backend (bot) ko har title ke saath
-     unke .srt/.vtt bhi catalog mein dena hoga - abhi wo data hi nahi
-     bhejta, isliye ye UI zyadatar "is video mein koi caption nahi hai"
-     hi dikhayegi, jab tak koi file khud hi browser-readable track na
-     rakhti ho. ── */
-  function _populateCcPanel(video, panel) {
-    if (!panel) return;
-    const tracks = video.textTracks;
-    const n = tracks ? tracks.length : 0;
-    if (!n) {
-      panel.innerHTML = '<div class="pl-pick-item pl-pick-empty">Is video mein koi caption/subtitle nahi hai</div>';
-      return;
-    }
-    let html = '<div class="pl-pick-item" data-cc="off">Off</div>';
-    for (let i = 0; i < n; i++) {
-      const label = tracks[i].label || tracks[i].language || `Track ${i + 1}`;
-      html += `<div class="pl-pick-item" data-cc="${i}">${_esc(label)}</div>`;
-    }
-    panel.innerHTML = html;
-    _syncCcActive(video, panel);
-  }
+  /* ── Subtitles: file ke andar (MKV/MP4) + apni .srt/.vtt file + browser ke native tracks.
+     File ke andar wale js/media.js padhta hai. ── */
+  const _textTracks = video => Array.from(video.textTracks || []).filter(t => t.kind === 'subtitles' || t.kind === 'captions');
 
-  function _syncCcActive(video, panel) {
+  async function _populateCcPanel(video, panel) {
     if (!panel) return;
-    const tracks = video.textTracks;
-    let activeIdx = -1;
-    for (let i = 0; i < (tracks ? tracks.length : 0); i++) {
-      if (tracks[i].mode === 'showing') { activeIdx = i; break; }
-    }
-    panel.querySelectorAll('.pl-pick-item[data-cc]').forEach(el => {
-      const v = el.dataset.cc;
-      el.classList.toggle('active', v === String(activeIdx) || (v === 'off' && activeIdx === -1));
-    });
+    const s = _session, native = _textTracks(video);
+    const draw = embedded => {
+      let html = '<div class="pl-pick-head">Subtitle</div>' + _pick('data-cc="off"', 'Band', !s?.subId && s?.subId !== 0 && !native.some(t => t.mode === 'showing'));
+      html += native.map((t, i) => _pick(`data-cc="n${i}"`, _esc(t.label || t.language || `Track ${i + 1}`), t.mode === 'showing')).join('');
+      html += embedded;
+      if (s?.subId === 'file') html += _pick('data-cc="file"', '📄 Aapki file', true);
+      html += _pick('data-cc="upload"', '📂 Subtitle file lagao (.srt/.vtt/.ass)');
+      panel.innerHTML = html;
+    };
+    draw(s ? _note('File ke andar dhundh rahe hain…') : '');
+    if (!s) return;
+    try {
+      const p = await s.probe();
+      if (_session !== s) return;
+      draw(p.subs.map(x => x.ok
+        ? _pick(`data-cc="e${x.id}"`, _esc(x.label), s.subId === x.id)
+        : _pick('data-cc-bad="1"', `${_esc(x.label)} <small>(photo wala - nahi chalega)</small>`)).join('')
+        || _note(p.type ? 'Is file ke andar koi subtitle nahi hai - apni file lagayein.' : 'Is format ke andar ke subtitle padhe nahi ja sakte.'));
+    } catch (e) { console.warn('[subs]', e); draw(_note('File ke andar ke subtitle nahi padh paaye.')); }
   }
 
   /* ── "Aur videos" - already loaded catalog se strip banata hai, taaki
@@ -1065,7 +1054,7 @@ const PlayerModule = (() => {
      bilkul local, browser hi file ko seedha read karke play karta hai) ── */
   function _playLocalFile(file) {
     if (!file) return;
-    if (!file.type || !file.type.startsWith('video/')) {
+    if (!(file.type && file.type.startsWith('video/')) && !/\.(mkv|mp4|webm|mov|m4v|avi|ts)$/i.test(file.name)) {
       _toast('Sirf video files chalayi ja sakti hain।', 'warn');
       return;
     }
@@ -1078,12 +1067,20 @@ const PlayerModule = (() => {
       _activeBlobUrl = null;
     }
     _activeBlobUrl = URL.createObjectURL(file);
+    _localFile = file;
     _currentItem = null; // local file ke liye koi language/up-next data nahi hai
     _openPlayer(_activeBlobUrl, '📂 ' + file.name, file.size);
     document.getElementById('pl-upnext')?.classList.add('hidden');
   }
 
+  function _saveProgress() {
+    const video = document.getElementById('pl-video');
+    if (_recentTitle && video && video.duration) window.RecentRing?.progress(_recentTitle, video.currentTime, video.duration);
+  }
+
   function closePlayer() {
+    _saveProgress();
+    _session?.destroy(); _session = null; _localFile = null; _recentTitle = null;
     const modal = document.getElementById('pl-modal');
     const video = document.getElementById('pl-video');
     const wrap = document.getElementById('pl-video-wrap');
@@ -1117,6 +1114,8 @@ const PlayerModule = (() => {
     _currentStreamUrl = null;
     _currentItem = null;
     _lastWatchMode = null;
+    window.HomeSong?.resume();
+    window.RecentRing?.render();
   }
 
   /* ── Custom (YouTube-style) control bar - native `controls` jaan-bujh
@@ -1165,11 +1164,19 @@ const PlayerModule = (() => {
     let _hideTimer = null;
     let _scrubbing = false;
 
-    function showControls() {
+    const panelOpen = () => [langPanel, ccPanel, settingsPanel].some(p => p && !p.classList.contains('hidden'));
+    function hideControls() {
+      clearTimeout(_hideTimer);
+      _closeOtherPanels(null);
+      wrap.classList.remove('pl-ctrls-visible');
+    }
+    function showControls(ms) {
       wrap.classList.add('pl-ctrls-visible');
       clearTimeout(_hideTimer);
-      if (!video.paused) _hideTimer = setTimeout(() => wrap.classList.remove('pl-ctrls-visible'), 5000);
+      if (!video.paused) _hideTimer = setTimeout(() => { if (panelOpen() || _scrubbing) showControls(); else hideControls(); }, typeof ms === 'number' ? ms : 3000);
     }
+    wrap.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !wrap.classList.contains('pl-not-started')) showControls(); });
+    wrap.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !video.paused && !panelOpen()) showControls(500); });
     function updatePlayIcon() {
       const icon = video.paused ? '▶' : '⏸';
       if (playBtn) playBtn.textContent = icon;
@@ -1265,12 +1272,8 @@ const PlayerModule = (() => {
       // Single tap: controls toggle (thoda ruk ke, taaki double-tap ka
       // pehla tap controls ko flicker na kare)
       _tapTimer = setTimeout(() => {
-        if (wrap.classList.contains('pl-ctrls-visible') && !video.paused) {
-          clearTimeout(_hideTimer);
-          wrap.classList.remove('pl-ctrls-visible');
-        } else {
-          showControls();
-        }
+        if (wrap.classList.contains('pl-ctrls-visible')) hideControls();
+        else showControls();
       }, DOUBLE_TAP_MS);
     });
 
@@ -1307,7 +1310,14 @@ const PlayerModule = (() => {
     // GENUINELY frame render kar raha ho) se shuru hota hai, aur duration
     // bhi thoda badhaya hai.
     video.addEventListener('play', () => { updatePlayIcon(); });
-    video.addEventListener('playing', () => { updatePlayIcon(); showControls(); });
+    // Video shuru hote hi sab buttons fade ho kar gayab; baad mein tap se aayenge
+    let firstFrame = true;
+    video.addEventListener('emptied', () => { firstFrame = true; });
+    video.addEventListener('playing', () => {
+      updatePlayIcon();
+      if (firstFrame) { firstFrame = false; showControls(700); }
+      else if (wrap.classList.contains('pl-ctrls-visible')) showControls();
+    });
     video.addEventListener('pause', () => { updatePlayIcon(); showControls(); clearTimeout(_hideTimer); });
     video.addEventListener('ended', () => { updatePlayIcon(); wrap.classList.add('pl-ctrls-visible'); });
 
@@ -1327,6 +1337,7 @@ const PlayerModule = (() => {
     });
     video.addEventListener('timeupdate', () => {
       if (_recoverCount > 0 && video.currentTime - _lastRecoverPos > 30) _recoverCount = 0; // stable chal raha hai - retry-budget wapas
+      if (_recentTitle && Date.now() - _savedAt > 5000) { _savedAt = Date.now(); _saveProgress(); }
       if (_scrubbing || _pendingSeekTarget != null) return;
       _paintSeekBar();
       const dur = video.duration || 0;
@@ -1348,8 +1359,8 @@ const PlayerModule = (() => {
 
     volBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
-      video.muted = !video.muted;
-      volBtn.textContent = video.muted ? '🔇' : '🔊';
+      if (_session) _session.toggleMute(); else video.muted = !video.muted;
+      volBtn.textContent = (_session ? _session.muted : video.muted) ? '🔇' : '🔊';
       showControls();
     });
 
@@ -1392,33 +1403,57 @@ const PlayerModule = (() => {
     ccPanel?.addEventListener('click', (e) => {
       e.stopPropagation();
       const item = e.target.closest('.pl-pick-item');
-      if (!item || item.classList.contains('pl-pick-empty')) return;
-      const tracks = video.textTracks;
-      for (let i = 0; i < (tracks ? tracks.length : 0); i++) tracks[i].mode = 'disabled';
+      if (!item) return;
+      if (item.dataset.ccBad) { _toast('Ye subtitle photo (PGS/VobSub) format mein hai, browser nahi dikha sakta. VLC se kholein.', 'warn'); return; }
       const val = item.dataset.cc;
-      if (val !== 'off' && tracks && tracks[Number(val)]) {
-        tracks[Number(val)].mode = 'showing';
-        ccBtn?.classList.add('pl-cc-active');
-      } else {
-        ccBtn?.classList.remove('pl-cc-active');
-      }
-      _syncCcActive(video, ccPanel);
+      if (!val || val === 'file') return;
       ccPanel.classList.add('hidden');
+      if (val === 'upload') { document.getElementById('pl-sub-file')?.click(); return; }
+      const native = _textTracks(video);
+      native.forEach(t => { t.mode = 'disabled'; });
+      if (val[0] === 'n') { native[Number(val.slice(1))].mode = 'showing'; _session?.setSubtitle(null); }
+      else if (val[0] === 'e') {
+        _session?.setSubtitle(Number(val.slice(1))).catch(err => { console.warn('[subs]', err); _toast('Subtitle nahi padh paaye', 'error'); });
+        _toast('Subtitle chalu', 'success');
+      } else _session?.setSubtitle(null);
+      ccBtn?.classList.toggle('pl-cc-active', val !== 'off');
+    });
+
+    document.getElementById('pl-sub-file')?.addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!file || !_session) return;
+      const cues = await VSMedia.readSubtitleFile(file).catch(() => []);
+      if (!cues.length) { _toast('Is file mein subtitle nahi mile (.srt / .vtt / .ass chahiye)', 'warn'); return; }
+      _textTracks(video).forEach(t => { t.mode = 'disabled'; });
+      await _session.setSubtitle({ cues });
+      ccBtn?.classList.add('pl-cc-active');
+      _toast(`Subtitle lag gaye (${cues.length} lines)`, 'success');
     });
 
     langBtn?.addEventListener('click', (e) => {
       e.stopPropagation();
       _closeOtherPanels(langPanel);
-      langPanel?.classList.toggle('hidden');
+      if (!langPanel) return;
+      if (langPanel.classList.contains('hidden')) _populateLangPanel(langPanel);
+      langPanel.classList.toggle('hidden');
       showControls();
     });
     langPanel?.addEventListener('click', (e) => {
       e.stopPropagation();
       const item = e.target.closest('.pl-pick-item');
-      if (!item || !_currentItem) return;
+      if (!item) return;
+      if (item.dataset.audioBad) { _toast('Ye Dolby/DTS audio browser nahi chala sakta - neeche VLC / MX Player se kholein, wahan badal sakte hain.', 'warn'); return; }
       langPanel.classList.add('hidden');
-      _switchLanguage(item.dataset.lang);
+      if (item.dataset.audio !== undefined) {
+        const id = Number(item.dataset.audio);
+        _session?.setAudio(id, () => _toast('Ye audio nahi chal paaya, pehla wala wapas', 'error'))
+          .then(() => _toast(id ? 'Audio badal gaya' : 'Original audio', 'success'))
+          .catch(err => { console.warn('[audio]', err); _toast('Audio nahi badal paaye', 'error'); });
+      } else if (item.dataset.lang && _currentItem) _switchLanguage(item.dataset.lang);
     });
+
+    document.getElementById('pl-ctrl-download')?.addEventListener('click', e => { e.stopPropagation(); _downloadCurrentVideo(); showControls(); });
 
     // FEATURE (naya): Settings gear - Play Speed / Aspect Ratio / Video
     // Flip / Subtitle Offset, ek hi panel mein "drill-down" list ke
@@ -1492,5 +1527,5 @@ const PlayerModule = (() => {
 
   _wireControls();
 
-  return { loadCatalog, playTitle, closePlayer, openDirectToken, playLocalFile: _playLocalFile, _turbo: TurboBuffer };
+  return { loadCatalog, playTitle, playRecent, closePlayer, openDirectToken, playLocalFile: _playLocalFile, refreshLocks: _paintDownloadLock, _turbo: TurboBuffer };
 })();

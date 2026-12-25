@@ -7,6 +7,10 @@ const VS_CONFIG = {
   /* ── Backend API ── */
   API: 'https://vidhya-sagar.onrender.com',
 
+  /* ── Home page ka gana: apni file assets/ mein daal kar yahan naam badlein (copyright wala gana mat daalein) ── */
+  HOME_SONG: 'assets/gyan-sagar-dhun.mp3',
+  HOME_SONG_TITLE: 'Gyan Sagar Dhun',
+
   /* ── Watch Online (Player tab) - clevra_bot ka /api/catalog + /api/web-watch ── */
   WATCH_API: 'https://clevra-bot.onrender.com',
 

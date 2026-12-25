@@ -50,7 +50,7 @@ const OwnerModule = (() => {
 
   function openPanel() {
     openSubScreen('screen-owner-panel');
-    if (_secret()) { _showUnlocked(); loadCodes(); loadOwnerChats(); } else { _showLocked(); }
+    if (_secret()) { _showUnlocked(); loadRequests(); loadCodes(); loadOwnerChats(); } else { _showLocked(); }
   }
 
   async function unlock() {
@@ -108,13 +108,55 @@ const OwnerModule = (() => {
     }
   }
 
+  async function loadRequests() {
+    const box = document.getElementById('own-requests');
+    if (!box) return;
+    try {
+      const d = await _adminFetch('/api/premium/requests?status=pending');
+      box.innerHTML = d.requests.length ? d.requests.map(r => `
+        <div class="pm-box" style="margin-bottom:10px">
+          <b>${escapeHtml(r.user?.name || '-')}</b> <small>${escapeHtml(r.user?.email || '')}</small><br>
+          <small>${escapeHtml(r.tier)} · ${r.days} din · ₹${r.price}</small><br>
+          <code style="font-size:1rem;letter-spacing:.08em;user-select:all">${escapeHtml(r.code || '')}</code>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <button class="btn-primary" style="flex:1" data-req="${escapeHtml(r.id)}" data-ok="1">✅ Approve</button>
+            <button class="btn-ghost" style="flex:1" data-req="${escapeHtml(r.id)}" data-ok="0">❌ Reject</button>
+          </div>
+        </div>`).join('') : '<small>Koi pending request nahi ✅</small>';
+      box.onclick = e => { const b = e.target.closest('[data-req]'); if (b) decide(b.dataset.req, b.dataset.ok === '1', b); };
+    } catch (e) { box.innerHTML = `<small style="color:var(--rose)">${escapeHtml(e.message)}</small>`; }
+  }
+
+  async function decide(id, approve, btn) {
+    let reason = '';
+    if (approve) { if (!confirm('Kya aapne Amazon par code redeem karke amount check kar li? Premium chalu kar dein?')) return; }
+    else { reason = prompt('Reject ki wajah (user ko dikhegi):', 'Code galat hai') ; if (reason === null) return; }
+    btn.disabled = true;
+    try {
+      const d = await _adminFetch(`/api/premium/requests/${encodeURIComponent(id)}/${approve ? 'approve' : 'reject'}`, { method: 'POST', body: JSON.stringify({ reason }) });
+      showToast(d.message, 'success');
+    } catch (e) { showToast(e.message, 'error'); }
+    loadRequests();
+  }
+
+  async function broadcast() {
+    const title = document.getElementById('own-bc-title')?.value.trim(), body = document.getElementById('own-bc-body')?.value.trim();
+    if (!title || !body) { showToast('Title aur message dono likhein', 'warn'); return; }
+    try {
+      await _adminFetch('/api/notifications', { method: 'POST', body: JSON.stringify({ title, body, type: 'announcement' }) });
+      showToast('Sabko bhej diya 📢', 'success');
+      document.getElementById('own-bc-title').value = ''; document.getElementById('own-bc-body').value = '';
+    } catch (e) { showToast(e.message, 'error'); }
+  }
+
   async function generateCode() {
     const durationDays = Number(document.getElementById('own-code-days')?.value);
     const note = document.getElementById('own-code-note')?.value.trim();
     const resultEl = document.getElementById('own-code-result');
     if (!durationDays || durationDays <= 0) { if (resultEl) resultEl.innerHTML = '<span style="color:var(--rose)">Kitne din, ye batayein</span>'; return; }
     try {
-      const d = await _adminFetch('/api/premium/generate', { method: 'POST', body: JSON.stringify({ durationDays, note }) });
+      const tier = document.getElementById('own-code-tier')?.value || 'diamond';
+      const d = await _adminFetch('/api/premium/generate', { method: 'POST', body: JSON.stringify({ durationDays, note, tier }) });
       if (resultEl) resultEl.innerHTML = `
         <div style="background:var(--bg2);border:1.5px dashed var(--blue);border-radius:10px;padding:12px">
           <div style="font-size:1.15rem;font-weight:800;letter-spacing:1px;color:var(--blue)">${escapeHtml(d.code.code)}</div>
@@ -196,6 +238,6 @@ const OwnerModule = (() => {
     }
   }
 
-  return { openPanel, unlock, lock, createExam, addParagraphs, generateCode, cancelSubscription, loadCodes, loadOwnerChats };
+  return { openPanel, unlock, lock, createExam, addParagraphs, generateCode, cancelSubscription, loadCodes, loadOwnerChats, loadRequests, broadcast };
 })();
 window.OwnerModule = OwnerModule;

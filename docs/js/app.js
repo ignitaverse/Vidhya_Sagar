@@ -138,7 +138,7 @@ async function apiFetch(path, opts = {}) {
   if (token) h['Authorization'] = `Bearer ${token}`;
   const res = await fetch(`${VS_CONFIG.API}${path}`, { ...opts, headers: h });
   const d = await res.json();
-  if (!res.ok) throw new Error(d.message || 'Error');
+  if (!res.ok) { const err = new Error(d.message || 'Error'); err.status = res.status; throw err; }
   return d;
 }
 
@@ -238,6 +238,10 @@ function switchTab(tab) {
   if (tab === 'quiz' && !window._qLoaded) { window._qLoaded = true; QuizModule.loadSubjects(); }
   if (tab === 'typing' && !window._tLoaded) { window._tLoaded = true; TypingModule.loadExams(); }
   if (tab === 'player' && !window._plLoaded) { window._plLoaded = true; PlayerModule.loadCatalog(); }
+  if (tab === 'player' && typeof RecentRing !== 'undefined') RecentRing.render();
+  if (tab === 'premium' && typeof Premium !== 'undefined') Premium.open();
+  if (typeof HomeSong !== 'undefined') HomeSong.onTab(tab);
+  if (typeof OceanFx !== 'undefined') OceanFx.onTab(tab);
   history.pushState({ tab, type: 'tab' }, '', `#${tab}`);
   if (typeof HubModule !== 'undefined') HubModule.onTab(tab);   // Learn seg-bar, Writer on/off, Home dashboard
   // Futuristic nav ripple
@@ -327,6 +331,7 @@ function updateAuthUI() {
   } else {
     if (av) av.textContent = '👤';
   }
+  if (typeof Premium !== 'undefined') Premium.onAuthChange();
 }
 
 function openAuth(tab = 'login') {
@@ -424,6 +429,7 @@ async function doLogin(email, password) {
     showToast(`Welcome back, ${userData.name}! 👋`, 'success');
     loadStats();
     ProfileModule.render();
+    refreshNotifBadge();
   } catch (e) { err.textContent = e.message; err.classList.remove('hidden'); }
   finally { btn.textContent = 'Log In'; btn.disabled = false; }
 }
@@ -481,7 +487,7 @@ function applyTheme(theme, el) {
   showToast(`Theme: ${lbl} ✅`, 'success');
 }
 const FMAP = {
-  default: "'Plus Jakarta Sans','Noto Sans Devanagari',sans-serif",
+  default: "'Mukta','Noto Sans Devanagari',sans-serif",
   syne: "'Syne',sans-serif", noto: "'Noto Sans Devanagari',sans-serif",
   arial: 'Arial,sans-serif', georgia: 'Georgia,serif',
   manga: "'Comic Sans MS',cursive", cursive: 'cursive', mono: 'monospace'
@@ -586,6 +592,16 @@ function startGuestPing() {
 }
 
 /* ── Notifications ── */
+async function refreshNotifBadge() {
+  try {
+    const d = await apiFetch('/api/notifications');
+    const readIds = JSON.parse(localStorage.getItem('vs_read_notifs') || '[]');
+    const u = (d.notifications || []).filter(n => !readIds.includes(String(n._id))).length;
+    const b = document.getElementById('notif-badge');
+    if (b) { b.textContent = u; b.classList.toggle('hidden', !u); }
+  } catch (e) { console.warn('[Notification badge update failed]', e); }
+}
+
 async function loadNotifications() {
   openSubScreen('screen-notifications');
   const list = document.getElementById('notif-list');
@@ -755,7 +771,7 @@ async function doUserSearch(q) {
       <div class="vs-search-result-row" data-user-id="${_escH(u.id)}" style="display:flex;align-items:center;gap:11px;padding:12px 14px;cursor:pointer;border-bottom:1px solid var(--border);transition:background .15s" onmouseover="this.style.background='rgba(59,130,246,.08)'" onmouseout="this.style.background=''">
         <div style="width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--blue),var(--purple));display:flex;align-items:center;justify-content:center;font-size:1.2rem;flex-shrink:0;overflow:hidden">${u.photo ? `<img src="${_escH(u.photo)}" style="width:100%;height:100%;object-fit:cover">` : (u.avatar || '🎓')}</div>
         <div>
-          <div style="font-weight:700;font-size:.88rem">${_escH(u.name)}</div>
+          <div style="font-weight:700;font-size:.88rem">${_escH(u.name)}${premiumBadgeHtml(u.isPremium, u.tier)}</div>
           <div style="font-size:.72rem;color:var(--text3)">${u.username ? '@'+_escH(u.username) : _escH(u.examPrep || 'Student')}</div>
         </div>
       </div>`).join('');
@@ -848,9 +864,12 @@ async function init() {
       userData = me.user;
       localStorage.setItem('vs_user', JSON.stringify(userData));
     } catch (e) {
-      token = null; userData = null;
-      localStorage.removeItem('vs_token');
-      localStorage.removeItem('vs_user');
+      // sirf sach mein galat/expire token par logout; server so raha ho ya DB band ho to login bana rahe
+      if (e.status === 401) {
+        token = null; userData = null;
+        localStorage.removeItem('vs_token');
+        localStorage.removeItem('vs_user');
+      }
     }
   }
 
@@ -876,15 +895,7 @@ async function init() {
   startGuestPing();
   setInterval(loadStats, 60000);
 
-  if (token) {
-    try {
-      const d = await apiFetch('/api/notifications');
-      const readIds = JSON.parse(localStorage.getItem('vs_read_notifs') || '[]');
-      const u = (d.notifications || []).filter(n => !readIds.includes(String(n._id))).length;
-      const b = document.getElementById('notif-badge');
-      if (b && u > 0) { b.textContent = u; b.classList.remove('hidden'); }
-    } catch (e) { console.warn('[Notification badge update failed]', e); }
-  }
+  refreshNotifBadge();   // broadcast guest ko bhi dikhe
 
   history.replaceState({ tab: 'home', type: 'tab' }, '', '#home');
   await new Promise(r => setTimeout(r, 1100));
