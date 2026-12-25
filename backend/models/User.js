@@ -27,6 +27,7 @@ const userSchema = new mongoose.Schema({
   // dekho backend/middleware/premiumStatus.js. Owner iss field ko seedha
   // /api/premium/cancel se null kar sakta hai (subscription cancel).
   premiumUntil:        { type: Date, default: null },
+  premiumTier:         { type: String, default: '' },   // 'wood' | 'diamond' | 'elite'
   // FEATURE (naya): typing tab daily free-limit (5/din) ke liye counter.
   // Naya collection banane ke bajaye seedha yahan - ek chhota daily
   // counter hai, poori history nahi, isliye User document par hi theek
@@ -50,6 +51,10 @@ userSchema.methods.matchPassword = async function(p) { return bcrypt.compare(p, 
 // period jaisi cheez badalni ho to har jagah dhoondhna padega.
 userSchema.methods.isPremiumActive = function() {
   return !!(this.premiumUntil && this.premiumUntil.getTime() > Date.now());
+};
+// Tier wale system se pehle ke Premium users ko 'diamond' maana jaata hai (unka kuch kam na ho)
+userSchema.methods.activeTier = function() {
+  return this.isPremiumActive() ? (this.premiumTier || 'diamond') : '';
 };
 
 /* Generate a unique username from a display name, e.g. "Sahvendra Singh" -> "sahvendra_singh_4821".

@@ -8,6 +8,7 @@ const mongoose = require('mongoose');
 const premiumCodeSchema = new mongoose.Schema({
   code:         { type: String, required: true, unique: true, uppercase: true, trim: true },
   durationDays: { type: Number, required: true }, // redeem hote hi premiumUntil = now + durationDays
+  tier:         { type: String, default: 'diamond' },
   redeemBy:     { type: Date, required: true },   // is tarikh tak redeem na ho to code hi expire
   redeemedBy:   { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   redeemedAt:   { type: Date, default: null },
