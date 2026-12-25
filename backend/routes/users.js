@@ -45,6 +45,8 @@ async function buildProfileResponse(target, viewerId) {
     avatar: target.avatar || '🎓',
     photo: target.photo || '',
     joinedAt: target.joinedAt,
+    isPremium: !!(target.premiumUntil && target.premiumUntil > new Date()),
+    tier: target.premiumUntil && target.premiumUntil > new Date() ? (target.premiumTier || 'diamond') : '',
     friendStatus: status,
     isPublic: target.isPublic !== false,
   };

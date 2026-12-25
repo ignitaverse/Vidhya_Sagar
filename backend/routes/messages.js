@@ -5,6 +5,7 @@ const User = require('../models/User');
 const Friendship = require('../models/Friendship');
 const { protect } = require('../middleware/authMiddleware');
 const { requireAdminSecret } = require('../middleware/adminMiddleware');
+const tg = require('../services/telegram');
 const router = express.Router();
 
 function publicUser(u) {
@@ -225,6 +226,7 @@ router.post('/:userId', protect, async (req, res) => {
       isOwnerChat: !!isOwnerChat,
       expiresAt: isOwnerChat ? new Date(Date.now() + 60 * 24 * 60 * 60 * 1000) : null, // 2 mahine
     });
+    if (isOwnerChat && String(req.user._id) !== String(userId)) tg.notifyOwnerChat(req.user, dm.message).catch(() => {});  // owner ko Telegram par
 
     res.status(201).json({
       success: true,

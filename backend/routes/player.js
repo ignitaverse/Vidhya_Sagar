@@ -1,34 +1,48 @@
 const express = require('express');
-const { protect } = require('../middleware/authMiddleware');
+const crypto = require('crypto');
+const { optionalAuth } = require('../middleware/authMiddleware');
+const limits = require('../services/limits');
 const router = express.Router();
 
 const WATCH_API_BASE = process.env.WATCH_API_BASE || 'https://clevra-bot.onrender.com';
-const WATCH_API_KEY  = process.env.WATCH_API_KEY || '';
 
-// Pehli baar (anonymous) watch frontend seedha clevra_bot ke /api/web-watch
-// ko call karta hai - iski zaroorat sirf DOOSRI baar se hai, jab login
-// zaroori ho jaata hai (dekho docs/js/player.js). `protect` confirm karta
-// hai ki user genuinely logged in hai (JWT verify), phir hum
-// server-to-server clevra_bot ko batate hain "isi member ke liye cooldown
-// check karo" - shared WATCH_API_KEY ke saath, taaki koi seedha browser se
-// member_id spoof karke cooldown bypass na kar sake (browser ye key kabhi
-// nahi dekhta).
-router.post('/watch', protect, async (req, res) => {
+/* Website ab movie-limit ki maalik hai (guest 1, login 3, Premium unlimited - roz).
+   Bot mein koi badlaav NAHI: bot ka apna member-cooldown har request par naye member_id se
+   lagta hi nahi (WATCH_API_KEY sirf is server ke paas hai, browser kabhi nahi dekhta).
+   Ek hi video dobara (reload / language badalna) dobara nahi ginta. */
+router.post('/watch', optionalAuth, async (req, res) => {
+  let usage = null, titleKey = '';
   try {
-    const { title, language } = req.body;
-    if (!title) return res.status(400).json({ success: false, message: 'title zaroori hai' });
-    if (!WATCH_API_KEY) {
-      return res.status(500).json({ success: false, message: 'Watch API configure nahi hai (WATCH_API_KEY missing)' });
-    }
+    const { title, language, visitorId } = req.body || {};
+    if (!title || typeof title !== 'string' || title.length > 500)
+      return res.status(400).json({ success: false, message: 'title zaroori hai' });
+    const key = process.env.WATCH_API_KEY || '';
+    if (!key) return res.status(503).json({ success: false, reason: 'not_configured', message: 'Watch API configure nahi hai (WATCH_API_KEY missing)' });
+    // token bheja par ab valid nahi (session expire) - guest ki limit lagane ke bajaye dobara login karwayein
+    if (!req.user && /^Bearer\s+\S+/.test(req.headers.authorization || ''))
+      return res.status(401).json({ success: false, reason: 'login_required', message: 'Session khatam ho gaya - dobara login karein' });
+    const id = limits.identity(req.user, visitorId);
+    if (!id) return res.status(400).json({ success: false, message: 'visitorId zaroori' });
+
+    titleKey = crypto.createHash('sha1').update(title.trim().toLowerCase()).digest('hex').slice(0, 20);
+    usage = await limits.consumeMovie(id, titleKey);
+    if (!usage.ok) return res.status(403).json({ success: false, reason: 'limit', kind: 'movie', role: id.role, limit: usage.limit,
+      message: `Aaj ${usage.limit} video free thi, wo ho gayi.` });
 
     const upstream = await fetch(`${WATCH_API_BASE}/api/web-watch-member`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Api-Key': WATCH_API_KEY },
-      body: JSON.stringify({ title, member_id: req.user._id.toString(), language: language || null }),
+      headers: { 'Content-Type': 'application/json', 'X-Api-Key': key },
+      body: JSON.stringify({ title, member_id: crypto.randomBytes(12).toString('hex'), language: language || null }),
+      signal: AbortSignal.timeout(30000),
     });
     const data = await upstream.json();
-    res.status(upstream.status).json(data);
-  } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
+    if (!data.success) await limits.refundMovie(usage, titleKey);
+    res.status(upstream.status).json(data.success ? { ...data, usage: { used: usage.used, limit: usage.limit } } : data);
+  } catch (e) {
+    console.error(e);
+    await limits.refundMovie(usage, titleKey).catch(() => {});
+    res.status(502).json({ success: false, message: 'Video server se jawab nahi mila, dobara try karein' });
+  }
 });
 
 module.exports = router;

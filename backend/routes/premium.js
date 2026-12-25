@@ -1,115 +1,133 @@
-const express           = require('express');
-const crypto            = require('crypto');
-const User               = require('../models/User');
-const PremiumCode        = require('../models/PremiumCode');
-const { protect }        = require('../middleware/authMiddleware');
+const express = require('express');
+const User = require('../models/User');
+const PremiumCode = require('../models/PremiumCode');
+const PremiumRequest = require('../models/PremiumRequest');
+const { protect } = require('../middleware/authMiddleware');
 const { requireAdminSecret } = require('../middleware/adminMiddleware');
+const premium = require('../services/premium');
+const box = require('../services/cryptoBox');
+const tg = require('../services/telegram');
+const plans = require('../config/plans');
 const router = express.Router();
 
-/* 2 groups of 4 uppercase alphanumerics ("VS-XXXX-XXXX") - easy to read
-   aloud / copy-paste over a chat, and collision odds are negligible even
-   after thousands of codes (33^8 possibilities). Confusable characters
-   (0/O, 1/I) dropped so a code typed by hand doesn't fail for a reason
-   the user can't see. */
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-function _generateCode() {
-  let out = 'VS';
-  for (let group = 0; group < 2; group++) {
-    out += '-';
-    for (let i = 0; i < 4; i++) out += CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)];
-  }
-  return out;
-}
+const fail = (res, code, message, extra) => res.status(code).json({ success: false, message, ...extra });
+const oops = res => e => { console.error(e); fail(res, 500, 'Server error'); };
+const publicReq = r => ({ id: r._id, planId: r.planId, tier: r.tier, days: r.days, price: r.price, status: r.status,
+  codeLast4: r.codeLast4, reason: r.reason, createdAt: r.createdAt, decidedAt: r.decidedAt });
 
-// ── User: apna premium status dekhna (kab tak active hai) ──
-router.get('/status', protect, async (req, res) => {
-  const user = req.user;
-  res.json({
-    success: true,
-    isPremium: user.isPremiumActive(),
-    premiumUntil: user.premiumUntil,
-  });
+// ── Sabke liye: plans, limits ──
+router.get('/plans', (req, res) => res.json({ success: true, plans: plans.PLANS, tiers: plans.TIERS, limits: plans.LIMITS,
+  quizSetSize: plans.QUIZ_SET_SIZE, aiOcrPerDay: plans.AI_OCR_PER_DAY }));
+
+router.get('/status', protect, (req, res) => res.json({ success: true, isPremium: req.user.isPremiumActive(),
+  tier: req.user.activeTier(), premiumUntil: req.user.premiumUntil }));
+
+// ── User: Amazon gift card bhejna (owner confirm karega tab Premium) ──
+router.post('/giftcard', protect, async (req, res) => {
+  try {
+    const plan = premium.planById(req.body?.planId);
+    if (!plan) return fail(res, 400, 'Plan chunein');
+    const code = String(req.body.code || '').toUpperCase().replace(/[\s-]/g, '');
+    if (!/^[A-Z0-9]{13,16}$/.test(code))
+      return fail(res, 400, 'Code galat lag raha hai. Amazon gift card ka claim code 14-15 akshar ka hota hai, jaise XXXX-XXXXXX-XXXX.');
+    if (!premium.canBuy(req.user, plan.tier))
+      return fail(res, 409, `Aapka ${premium.tierLabel(req.user.activeTier())} plan chal raha hai - usse neeche ka plan uske khatam hone ke baad lein.`);
+    if (await PremiumRequest.countDocuments({ user: req.user._id, status: 'pending' }) >= 3)
+      return fail(res, 429, 'Aapki 3 requests pehle se pending hain. Owner ke jawab ka intezaar karein.');
+    const hash = box.codeHash(code);
+    if (await PremiumRequest.exists({ codeHash: hash, status: { $in: ['pending', 'approved'] } }))
+      return fail(res, 409, 'Ye code pehle hi bheja ja chuka hai');
+    let r;
+    try {
+      r = await PremiumRequest.create({ user: req.user._id, planId: plan.id, tier: plan.tier, days: plan.days, price: plan.price,
+        codeEnc: box.seal(code), codeLast4: code.slice(-4), codeHash: hash });
+    } catch (e) { if (e.code === 11000) return fail(res, 409, 'Ye code pehle hi bheja ja chuka hai'); throw e; }
+    tg.notifyGiftCard(r, req.user, code).catch(e => console.warn('[tg]', e.message));
+    res.status(201).json({ success: true, request: publicReq(r) });
+  } catch (e) { oops(res)(e); }
 });
 
-// ── User: code redeem karna ──
-// FIX (race-condition-safe): do requests EK saath EK hi code redeem
-// karne ki koshish karein (double-submit, ya do tabs), to sirf EK hi
-// safal ho - findOneAndUpdate ka `redeemedBy: null` condition atomic hai,
-// isliye "ek code = ek hi baar" guarantee database-level par hai, sirf
-// app-logic ke bharose nahi.
+router.get('/my-requests', protect, async (req, res) => {
+  try {
+    const list = await PremiumRequest.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(10);
+    res.json({ success: true, requests: list.map(publicReq) });
+  } catch (e) { oops(res)(e); }
+});
+
+// ── Owner: gift card requests ──
+router.get('/requests', requireAdminSecret, async (req, res) => {
+  try {
+    const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+    const list = await PremiumRequest.find({ status }).sort({ createdAt: -1 }).limit(50).populate('user', 'name username email');
+    res.json({ success: true, requests: list.map(r => ({ ...publicReq(r), user: r.user,
+      code: r.status === 'pending' ? box.open(r.codeEnc) : undefined })) });
+  } catch (e) { oops(res)(e); }
+});
+
+for (const [action, approve] of [['approve', true], ['reject', false]]) {
+  router.post(`/requests/:id/${action}`, requireAdminSecret, async (req, res) => {
+    try {
+      const out = await premium.decide(req.params.id, approve, { by: 'web', reason: req.body?.reason });
+      if (!out.ok) return fail(res, 409, out.message);
+      tg.closeGiftCard(out.request, approve, 'Website').catch(() => {});
+      res.json({ success: true, message: approve ? 'Premium chalu kar diya ✅' : 'Request reject kar di' });
+    } catch (e) { oops(res)(e); }
+  });
+}
+
+router.post('/grant', requireAdminSecret, async (req, res) => {
+  try {
+    const user = await premium.findUser(req.body?.user);
+    const tier = String(req.body?.tier || ''), days = Number(req.body?.days);
+    if (!user) return fail(res, 404, 'User not found');
+    if (!plans.TIERS[tier] || !(days > 0 && days <= 3650)) return fail(res, 400, 'tier/days galat');
+    premium.grant(user, tier, days); await user.save({ validateBeforeSave: false });
+    res.json({ success: true, message: `${user.name}: ${premium.tierLabel(user.premiumTier)} ${premium.fmtDate(user.premiumUntil)} tak` });
+  } catch (e) { oops(res)(e); }
+});
+
+// ── User: owner ka diya redeem code ──
+// Atomic: `redeemedBy: null` condition se ek code sirf EK baar chalta hai.
 router.post('/redeem', protect, async (req, res) => {
   try {
     const raw = String(req.body.code || '').trim().toUpperCase();
-    if (!raw) return res.status(400).json({ success: false, message: 'Code required' });
-
+    if (!raw) return fail(res, 400, 'Code required');
     const codeDoc = await PremiumCode.findOneAndUpdate(
       { code: raw, redeemedBy: null, redeemBy: { $gte: new Date() } },
-      { redeemedBy: req.user._id, redeemedAt: new Date() },
-      { new: true }
-    );
-    if (!codeDoc) {
-      // Alag reason se alag, thoda useful message (galat code vs. expire
-      // ho chuka vs. pehle se istemal ho chuka) - lekin data-leak se bachne
-      // ke liye teeno ek jaisa generic message hi dete hain user ko.
-      return res.status(400).json({ success: false, message: 'Ye code valid nahi hai ya pehle istemal ho chuka hai' });
-    }
-
-    const user = req.user;
-    // Agar pehle se premium chal raha hai, to naya duration UPAR se jud
-    // jaata hai (extend), khatam nahi hota - taaki jaldi renew karne wale
-    // ko koi din na khona pade.
-    const base = user.isPremiumActive() ? user.premiumUntil.getTime() : Date.now();
-    user.premiumUntil = new Date(base + codeDoc.durationDays * 24 * 60 * 60 * 1000);
-    await user.save({ validateBeforeSave: false });
-
-    res.json({ success: true, premiumUntil: user.premiumUntil, durationDays: codeDoc.durationDays });
-  } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
+      { redeemedBy: req.user._id, redeemedAt: new Date() }, { new: true });
+    if (!codeDoc) return fail(res, 400, 'Ye code valid nahi hai ya pehle istemal ho chuka hai');
+    premium.grant(req.user, codeDoc.tier || 'diamond', codeDoc.durationDays);
+    await req.user.save({ validateBeforeSave: false });
+    res.json({ success: true, premiumUntil: req.user.premiumUntil, tier: req.user.premiumTier, durationDays: codeDoc.durationDays });
+  } catch (e) { oops(res)(e); }
 });
 
-// ── Owner: naya code generate karna ──
 router.post('/generate', requireAdminSecret, async (req, res) => {
   try {
-    const durationDays = Number(req.body.durationDays);
-    const redeemWithinDays = Number(req.body.redeemWithinDays) || 30; // code khud kitne din valid rahega redeem hone ke liye
-    if (!durationDays || durationDays <= 0) {
-      return res.status(400).json({ success: false, message: 'durationDays required (subscription kitne din ki)' });
-    }
-    let code, attempts = 0;
-    do {
-      code = _generateCode();
-      attempts++;
-    } while (attempts < 5 && await PremiumCode.exists({ code }));
-
-    const doc = await PremiumCode.create({
-      code,
-      durationDays,
-      redeemBy: new Date(Date.now() + redeemWithinDays * 24 * 60 * 60 * 1000),
-      note: String(req.body.note || '').slice(0, 200),
-    });
-    res.status(201).json({ success: true, code: doc });
-  } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
+    const days = Number(req.body.durationDays);
+    if (!days || days <= 0) return fail(res, 400, 'durationDays required (subscription kitne din ki)');
+    const code = await premium.createCode(days, req.body.tier, req.body.note, Number(req.body.redeemWithinDays) || 30);
+    res.status(201).json({ success: true, code });
+  } catch (e) { oops(res)(e); }
 });
 
-// ── Owner: sabhi codes ki list (kaunse redeem hue, kisne, kab) ──
 router.get('/list', requireAdminSecret, async (req, res) => {
   try {
-    const codes = await PremiumCode.find().sort({ createdAt: -1 }).limit(200)
-      .populate('redeemedBy', 'name username email');
+    const codes = await PremiumCode.find().sort({ createdAt: -1 }).limit(200).populate('redeemedBy', 'name username email');
     res.json({ success: true, codes });
-  } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
+  } catch (e) { oops(res)(e); }
 });
 
-// ── Owner: kisi user ka active subscription turant cancel karna ──
 router.post('/cancel', requireAdminSecret, async (req, res) => {
   try {
     const identifier = String(req.body.user || '').trim();
-    if (!identifier) return res.status(400).json({ success: false, message: 'user (email/username) required' });
-    const user = await User.findOne({ $or: [{ email: identifier.toLowerCase() }, { username: identifier.toLowerCase() }] });
-    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
-    user.premiumUntil = null;
+    if (!identifier) return fail(res, 400, 'user (email/username) required');
+    const user = await premium.findUser(identifier);
+    if (!user) return fail(res, 404, 'User not found');
+    user.premiumUntil = null; user.premiumTier = '';
     await user.save({ validateBeforeSave: false });
     res.json({ success: true, message: `${user.name} ka subscription cancel kar diya gaya` });
-  } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
+  } catch (e) { oops(res)(e); }
 });
 
 module.exports = router;
