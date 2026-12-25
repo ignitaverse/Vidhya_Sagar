@@ -1,9 +1,20 @@
 require('dotenv').config();
+const HAS_JWT = !!process.env.JWT_SECRET;
+const crypto = require('crypto');
+// "Server error" ki ek badi wajah: JWT_SECRET set na hona. Tab bhi login chale, isliye
+// MONGODB_URI se ek pakka (stable) secret bana lete hain - par Render par JWT_SECRET zaroor set karein.
+if (!process.env.JWT_SECRET) {
+  process.env.JWT_SECRET = crypto.createHash('sha256').update(`vs-jwt|${process.env.MONGODB_URI || ''}|${process.env.ADMIN_SECRET || ''}`).digest('hex');
+  console.warn('⚠️  JWT_SECRET set nahi hai - temporary derived secret use ho raha hai. Environment mein JWT_SECRET daalein.');
+}
 const express   = require('express');
 const mongoose  = require('mongoose');
 const jwt       = require('jsonwebtoken');
 const cors      = require('cors');
-const { GoogleGenAI } = require('@google/genai');
+const ai = require('./services/ai');
+const { requireAdminSecret } = require('./middleware/adminMiddleware');
+const { optionalAuth } = require('./middleware/authMiddleware');
+const tg = require('./services/telegram');
 const { createClient } = require('@libsql/client');
 
 const app = express();
@@ -26,10 +37,10 @@ const TABLE_MAP = {
 // ka free tier hai, isliye ab wahi use ho raha hai. Model naam env var se
 // badla ja sakta hai (agar kabhi 'gemini-2.5-flash' deprecate ho jaaye),
 // bina code chhue.
-const genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+// AI provider: services/ai.js (Gemini free tier -> fallback Groq)
 
 // ─── MIDDLEWARE ───
+app.set('trust proxy', 1);   // Render ke peeche asli IP (rate-limit sahi chale)
 app.use(cors({
   origin: [
     'https://ignitaverse.github.io',
@@ -37,10 +48,20 @@ app.use(cors({
     'http://127.0.0.1:5500',
     'https://vidhya-sagar.onrender.com',
     /\.github\.io$/,
+    ...(process.env.SITE_ORIGIN ? [process.env.SITE_ORIGIN.replace(/\/+$/, '')] : []),
   ],
   credentials: true
 }));
 app.use(express.json({ limit: '6mb' }));
+
+// Database se judne tak 10s tak intezaar, warna saaf message (pehle sirf "Server error" aata tha)
+async function waitForDb(req, res, next) {
+  for (let i = 0; i < 50 && mongoose.connection.readyState !== 1; i++) await new Promise(r => setTimeout(r, 200));
+  if (mongoose.connection.readyState === 1) return next();
+  res.status(503).json({ success: false, reason: 'db', message: 'Database se connection nahi ho pa raha. 1 minute baad try karein. (Owner: /api/health dekhein)' });
+}
+app.use(['/api/auth', '/api/premium', '/api/limits', '/api/player', '/api/history', '/api/typing', '/api/users',
+  '/api/messages', '/api/game', '/api/notifications', '/api/ai'], waitForDb);
 
 // ─── RATE LIMITING (simple in-memory) ───
 const rateLimitMap = new Map();
@@ -171,7 +192,7 @@ app.get('/api/users/search', async (req, res) => {
       isPublic: true,
       isDeactivated: false
     })
-    .select('name username avatar bio examPrep joinedAt')
+    .select('name username avatar bio examPrep joinedAt premiumUntil premiumTier')
     .limit(10)
     .lean();
     res.json({
@@ -184,6 +205,8 @@ app.get('/api/users/search', async (req, res) => {
         bio: u.bio || '',
         examPrep: u.examPrep || '',
         joinedAt: u.joinedAt,
+        isPremium: !!(u.premiumUntil && u.premiumUntil > new Date()),
+        tier: u.premiumUntil && u.premiumUntil > new Date() ? (u.premiumTier || 'diamond') : '',
       }))
     });
   } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
@@ -249,7 +272,7 @@ app.post('/api/ai/chat', async (req, res) => {
     history.push({ role: 'user', parts: [{ text: message.trim() }] });
 
     let reply;
-    if (!process.env.GEMINI_API_KEY) {
+    if (!ai.configured()) {
       // FIX: pehle API key na hone par Anthropic SDK ka apna, confusing
       // auth-error aata tha (500 + cryptic stack trace) - ab saaf, samajh
       // aane waala message milta hai, jab tak owner GEMINI_API_KEY set
@@ -257,20 +280,14 @@ app.post('/api/ai/chat', async (req, res) => {
       return res.status(503).json({ success: false, message: 'AI chat abhi set up nahi hua hai - GEMINI_API_KEY missing hai.' });
     }
     try {
-      const response = await genAI.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: history.slice(-AI_MAX_HISTORY),
-        config: {
-          maxOutputTokens: 600, // Anthropic wale max_tokens:600 jaisa hi - jawab chhota/concise rakhta hai, cost bhi kam
-          systemInstruction: `You are VidyaSagar AI Study Buddy — a friendly and helpful assistant for Indian Government Exam students.
+      const r = await ai.chat(history.slice(-AI_MAX_HISTORY), `You are VidyaSagar AI Study Buddy — a friendly and helpful assistant for Indian Government Exam students.
 Answer in Hinglish (natural mix of Hindi and English). Keep answers concise, practical, and encouraging.
 Focus on: GK, Maths, Reasoning, English, Hindi, Computer, Current Affairs, Typing practice, and exam strategies.
-Use simple language. Add emojis occasionally for friendliness. The student's name is ${user.name}.`,
-        },
-      });
-      reply = response.text || 'Sorry, could not generate response.';
+Use simple language. Add emojis occasionally for friendliness. The student's name is ${user.name}.`);
+      reply = r.text;
     } catch (aiErr) {
-      console.error('Gemini API error:', aiErr);
+      console.error('AI error:', aiErr.message);
+      history.pop();
       return res.status(502).json({ success: false, message: 'AI se abhi jawab nahi mil paaya, thodi der baad try karein.' });
     }
 
@@ -322,10 +339,11 @@ app.post('/api/chat', async (req, res) => {
 // ══════════════════════════════════════════
 // NOTIFICATIONS
 // ══════════════════════════════════════════
-app.get('/api/notifications', async (req, res) => {
+app.get('/api/notifications', optionalAuth, async (req, res) => {
   try {
     const Notif = require('./models/Notification');
-    const items = await Notif.find().sort({ pinned: -1, createdAt: -1 }).limit(20);
+    const mine = [{ user: null }, { user: { $exists: false } }, ...(req.user ? [{ user: req.user._id }] : [])];
+    const items = await Notif.find({ $or: mine }).sort({ pinned: -1, createdAt: -1 }).limit(20);
     res.json({ success: true, notifications: items });
   } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
 });
@@ -335,11 +353,8 @@ app.put('/api/notifications/read', async (req, res) => {
 });
 
 // Admin: create notification
-app.post('/api/notifications', async (req, res) => {
+app.post('/api/notifications', requireAdminSecret, async (req, res) => {
   try {
-    const secret = req.headers['x-admin-secret'];
-    if (secret !== process.env.ADMIN_SECRET)
-      return res.status(403).json({ success: false, message: 'Forbidden' });
     const { title, body, type, pinned } = req.body;
     if (!title || !body) return res.status(400).json({ success: false, message: 'title and body required' });
     const Notif = require('./models/Notification');
@@ -349,11 +364,8 @@ app.post('/api/notifications', async (req, res) => {
 });
 
 // Admin: delete notification
-app.delete('/api/notifications/:id', async (req, res) => {
+app.delete('/api/notifications/:id', requireAdminSecret, async (req, res) => {
   try {
-    const secret = req.headers['x-admin-secret'];
-    if (secret !== process.env.ADMIN_SECRET)
-      return res.status(403).json({ success: false, message: 'Forbidden' });
     const Notif = require('./models/Notification');
     await Notif.findByIdAndDelete(req.params.id);
     res.json({ success: true });
@@ -407,11 +419,24 @@ app.use('/api/game',    require('./routes/game'));
 app.use('/api/users',   require('./routes/users'));
 app.use('/api/messages',require('./routes/messages'));
 app.use('/api/player',  require('./routes/player'));
+app.use('/api/limits',  require('./routes/limits'));
+app.use('/api/share',   require('./routes/share'));
+app.use('/api/ai',      require('./routes/ocr'));
+app.use('/api/telegram',require('./routes/telegram'));
+
+// Kya set hai, kya nahi - sirf haan/na (koi secret nahi dikhta)
+app.get('/api/health', (req, res) => res.json({
+  ok: mongoose.connection.readyState === 1,
+  database: mongoose.connection.readyState === 1 ? 'connected' : 'not connected',
+  env: Object.fromEntries(['MONGODB_URI', 'JWT_SECRET_SET', 'ADMIN_SECRET', 'TURSO_DATABASE_URL', 'GEMINI_API_KEY',
+    'GROQ_API_KEY', 'WATCH_API_KEY', 'OWNER_USER_ID', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_OWNER_ID']
+    .map(k => [k, k === 'JWT_SECRET_SET' ? HAS_JWT : !!process.env[k]])),
+}));
 
 // ══════════════════════════════════════════
 // MONGODB
 // ══════════════════════════════════════════
-mongoose.connect(process.env.MONGODB_URI, {
+const connectDb = () => mongoose.connect(process.env.MONGODB_URI, {
   serverSelectionTimeoutMS: 10000,
   socketTimeoutMS: 45000,
 })
@@ -448,7 +473,12 @@ mongoose.connect(process.env.MONGODB_URI, {
   cleanInactiveUsers();
   setInterval(cleanInactiveUsers, 24 * 60 * 60 * 1000); // daily
 })
-.catch(e => console.error('❌ MongoDB error:', e.message));
+.catch(e => {
+  console.error('❌ MongoDB error:', e.message, '- 10s baad dobara. (Atlas > Network Access mein 0.0.0.0/0 allow karein)');
+  setTimeout(connectDb, 10000);
+});
+if (process.env.MONGODB_URI) connectDb();
+else console.error('❌ MONGODB_URI set nahi hai - login/signup nahi chalenge.');
 
 // ══════════════════════════════════════════
 // HEALTH + 404
@@ -469,9 +499,14 @@ app.get('/', (req, res) => res.json({
 
 app.use((req, res) => res.status(404).json({ success: false, message: 'Not found' }));
 app.use((err, req, res, next) => {
+  if (err.type === 'entity.too.large') return res.status(413).json({ success: false, message: 'File bahut badi hai' });
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ success: false, message: 'Galat request' });
   console.error(err);
   res.status(500).json({ success: false, message: 'Server error' });
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`🚀 VidyaSagar v4 on port ${PORT}`));
+app.listen(PORT, async () => {
+  console.log(`🚀 VidyaSagar v5 on port ${PORT}`);
+  console.log('🤖 Telegram bot:', await tg.setup().catch(e => e.message));
+});
