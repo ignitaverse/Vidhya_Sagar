@@ -9,7 +9,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const typeInto = (el, text) => { el.value = text; el.dispatchEvent(new w.InputEvent("input", { inputType: "insertText", bubbles: true })); };
   console.log("--- NAV: grouped tabs ---");
   const navs = [...D.querySelectorAll(".bottom-nav .nav-tab")].map(b => b.dataset.tab);
-  ok("bottom nav has 5 groups: home, learn, player, games, me", navs.join() === "home,learn,player,games,me", navs.join());
+  ok("bottom nav: home, learn, player, games, premium, me", navs.join() === "home,learn,player,games,premium,me", navs.join());
   for (const [tab, group] of [["quiz", "learn"], ["typing", "learn"], ["writer", "learn"], ["player", "player"], ["games", "games"], ["home", "home"]]) {
     w.switchTab(tab); await sleep(60);
     const act = D.querySelector(".bottom-nav .nav-tab.active")?.dataset.tab;
@@ -29,7 +29,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   console.log("--- HOME dashboard ---");
   w.switchTab("home"); await sleep(50);
   ok("home keeps all ids JS needs", ["stat-users", "stat-quizzes", "stat-live", "stat-users2", "stat-live2", "stat-q2", "user-search-inp", "search-clear-btn", "search-results-dropdown"].every(i => D.getElementById(i)));
-  ok("6 explore tiles incl. Writer(NEW)", D.querySelectorAll(".v4-tile").length === 6 && D.querySelector(".t-write u")?.textContent === "NEW");
+  ok("8 explore tiles incl. Writer(NEW)", D.querySelectorAll(".v4-tile").length === 8 && D.querySelector(".t-write u")?.textContent === "NEW");
   ok("'continue' rail has suggestions for a new user", D.querySelectorAll("#v4-continue .v4-card").length === 3);
   Hub.noteActivity("typing", { wpm: 41, acc: 96, exam: "SSC CGL" }); Hub.noteActivity("writer", { net: 33, acc: 91 });
   ok("after activity the rail shows real progress", D.querySelector("#v4-continue").textContent.includes("41 WPM") && D.querySelector("#v4-continue").textContent.includes("33 WPM"));
