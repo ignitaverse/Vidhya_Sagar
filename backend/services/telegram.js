@@ -156,14 +156,15 @@ async function handleUpdate(u) {
 
 /** Server start hote hi webhook lagao. Doosre server ka webhook mila to chhedte nahi. */
 async function setup() {
-  if (!enabled()) return 'off (TELEGRAM_BOT_TOKEN / TELEGRAM_OWNER_ID set nahi)';
+  if (!TOKEN()) return 'off (TELEGRAM_BOT_TOKEN set nahi)';   // OWNER_ID ke bina bhi webhook lage, taaki /id chale
   const base = String(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, '');
   if (!base) return 'PUBLIC_URL set karein';
   const url = `${base}/api/telegram/webhook`;
   const info = await call('getWebhookInfo');
   if (info?.url && !info.url.endsWith('/api/telegram/webhook'))
     return `BAND: is bot par pehle se doosra webhook hai (${new URL(info.url).host}). Naya bot banayein - video bot ka token mat daalein.`;
-  return (await call('setWebhook', { url, secret_token: secretToken(), allowed_updates: ['message', 'callback_query'] })) ? 'on' : 'setWebhook fail';
+  if (!(await call('setWebhook', { url, secret_token: secretToken(), allowed_updates: ['message', 'callback_query'] }))) return 'setWebhook fail';
+  return OWNER() ? 'on' : 'on - ab bot ko /id bhej kar TELEGRAM_OWNER_ID set karein';
 }
 
 module.exports = { enabled, secretToken, call, send, notifyGiftCard, closeGiftCard, notifyOwnerChat, handleUpdate, setup, broadcast };
