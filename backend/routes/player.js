@@ -33,7 +33,7 @@ router.post('/watch', optionalAuth, async (req, res) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Api-Key': key },
       body: JSON.stringify({ title, member_id: crypto.randomBytes(12).toString('hex'), language: language || null }),
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(90000),   // bot bhi so kar jaagne mein time le sakta hai
     });
     const data = await upstream.json();
     if (!data.success) await limits.refundMovie(usage, titleKey);
