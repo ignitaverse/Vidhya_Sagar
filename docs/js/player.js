@@ -143,11 +143,14 @@ const PlayerModule = (() => {
     const tok = (typeof token !== 'undefined' && token) ? token : '';
     const headers = { 'Content-Type': 'application/json' };
     if (tok) headers.Authorization = 'Bearer ' + tok;
+    // Render ka free server so raha ho to pehli request 30-60s le sakti hai
+    const slow = setTimeout(() => _toast('Server jaag raha hai, thoda rukein…', 'info'), 5000);
     try {
       const res = await fetch((VS_CONFIG.API || '').replace(/\/$/, '') + '/api/player/watch', {
         method: 'POST', headers,
         body: JSON.stringify({ title: title, language: language, visitorId: _getVisitorId() }),
-        signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined,
+        // guest: 8s mein jawab na aaye to seedha bot se; member: koi time-limit nahi (pehle jaisa)
+        signal: !tok && window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined,
       });
       const data = await res.json().catch(() => ({}));
       if (data.success) return { data, mode: tok ? 'member' : 'anon' };
@@ -158,7 +161,7 @@ const PlayerModule = (() => {
     } catch (e) {
       if (!tok) return _requestDirect(title, language);
       throw e;
-    }
+    } finally { clearTimeout(slow); }
   }
 
   async function playTitle(title, opts) {
