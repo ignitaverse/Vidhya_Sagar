@@ -260,14 +260,34 @@ const WriterModule = (() => {
   }
 
   // ───────────────────────── step 2: photo + OCR ─────────────────────────
+  // File input (Gallery/Camera) aur "Phone se lo" (QR se seedhi dataURL)
+  // dono isi ek jagah se image set karte hain.
+  function _setImageFromSrc(src, name) {
+    const img = new Image();
+    img.onload = () => { S.img = img; S.rotation = 0; S.imgName = name || 'photo'; _drawPreview(); $('wr-ocr-go').disabled = false; };
+    img.onerror = () => toast('Ye photo khul nahi paayi - dusri try karo', 'error');
+    img.src = src;
+  }
   function _pickFile(file) {
     if (!file) return;
     if (!/^image\//.test(file.type)) { toast('Sirf image (photo) chuno', 'warn'); return; }
     if (file.size > 15 * 1024 * 1024) { toast('Photo bahut badi hai (15MB se kam)', 'warn'); return; }
-    const url = URL.createObjectURL(file), img = new Image();
-    img.onload = () => { S.img = img; S.rotation = 0; S.imgName = file.name || 'photo'; _drawPreview(); $('wr-ocr-go').disabled = false; };
-    img.onerror = () => toast('Ye photo khul nahi paayi - dusri try karo', 'error');
-    img.src = url;
+    _setImageFromSrc(URL.createObjectURL(file), file.name);
+  }
+
+  /* 📲 "Phone se lo": QR scan karke phone se photo ya text seedha yahan -
+     photo aaye to normal gallery/camera jaisi hi preview + OCR chalega,
+     text aaye to seedha "kitaab ka text" box mein bhar jaata hai. */
+  function receiveFromPhone() {
+    if (typeof Handoff === 'undefined' || !Handoff.receive) { toast('Share load nahi hua, page refresh karein', 'error'); return; }
+    Handoff.receive({
+      onImage: dataUrl => { _setImageFromSrc(dataUrl, 'phone-photo.jpg'); toast('📲 Phone se photo aa gayi', 'success'); },
+      onText: text => {
+        $('wr-src').value = text;
+        toast(`📲 Phone se ${countWords(text)} words aaye`, 'success');
+        $('wr-src').focus();
+      },
+    });
   }
 
   /** photo ko (rotation ke saath) canvas par, lambi taraf maxSide tak */
@@ -443,7 +463,7 @@ const WriterModule = (() => {
 
   return {
     init, onShow, onHide, setLang, done, reset, togglePause, backToWrite, rotate, runOcr, compare, share, toggleFocus, pasteSource,
-    startPhotoFirst, startLive, sendToPhone,
+    startPhotoFirst, startLive, sendToPhone, receiveFromPhone,
     goPhoto: () => { if (S.typed) _setStep('photo'); else done(); },
     editSource: () => _setStep('photo'),
     _state: () => S,

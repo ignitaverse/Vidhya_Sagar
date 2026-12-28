@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>VidyaSagar — Computer par bhejo</title>
+<style>
+  body { margin:0; font-family:system-ui,'Noto Sans Devanagari',sans-serif; background:linear-gradient(180deg,#0d2147,#07304a 45%,#041522); color:#ecf8ff; min-height:100vh; }
+  main { max-width:520px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:1.3rem; margin:0 0 4px; } p { color:#96bccf; margin:0 0 14px; font-size:.9rem; }
+  textarea { width:100%; box-sizing:border-box; min-height:160px; border-radius:12px; border:1px solid #2a5a74; background:#0a2a42; color:#ecf8ff; padding:12px; font:inherit; }
+  button, a.btn { display:block; width:100%; box-sizing:border-box; text-align:center; border:0; border-radius:14px; padding:14px; margin-top:12px; font:800 1rem system-ui; cursor:pointer; text-decoration:none; }
+  .main { background:linear-gradient(135deg,#f58529,#dd2a7b 55%,#8134af); color:#fff; } .alt { background:#12a4c0; color:#021b24; } .ghost { background:#11405f; color:#ecf8ff; }
+  #msg { text-align:center; margin-top:10px; }
+</style>
+</head>
+<body>
+<main id="m"><p>Load ho raha hai… ⏳</p></main>
+<script src="js/config.js"></script>
+<script>
+(async () => {
+  const m = document.getElementById('m');
+  const id = new URLSearchParams(location.search).get('id') || '';
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  const API = (typeof VS_CONFIG !== 'undefined' ? VS_CONFIG.API : '') + '/api/receive/' + encodeURIComponent(id);
+
+  function showPicker() {
+    m.textContent = '';
+    m.append(
+      el('h1', { textContent: '📲 Computer par bhejo' }),
+      el('p', { textContent: 'Photo kheencho ya text paste karo - seedha computer ki screen par pahunch jaayega.' })
+    );
+    const fileBtn = el('button', { className: 'main', textContent: '📷 Photo bhejo' });
+    const fileInp = el('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true });
+    fileBtn.onclick = () => fileInp.click();
+    fileInp.onchange = () => { const f = fileInp.files && fileInp.files[0]; if (f) sendImage(f); };
+    const textBtn = el('button', { className: 'alt', textContent: '📝 Text paste karo' });
+    textBtn.onclick = showTextBox;
+    m.append(fileBtn, fileInp, textBtn);
+  }
+
+  function showTextBox() {
+    m.textContent = '';
+    m.append(el('h1', { textContent: '📝 Text paste karo' }), el('p', { textContent: 'Kitaab ka text yahan type ya paste karein.' }));
+    const t = el('textarea', { placeholder: 'Yahan likhein…' });
+    const b = el('button', { className: 'main', textContent: '✅ Bhej do' });
+    b.onclick = () => { if (t.value.trim()) sendText(t.value); };
+    const back = el('button', { className: 'ghost', textContent: '← Wapas' });
+    back.onclick = showPicker;
+    m.append(t, b, back);
+    setTimeout(() => t.focus(), 50);
+  }
+
+  async function sendImage(file) {
+    m.textContent = ''; m.append(el('h1', { textContent: '⏳ Bhej raha hai…' }));
+    try {
+      const dataUrl = await new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(fr.result);
+        fr.onerror = () => rej(new Error('Photo padhi nahi ja saki'));
+        fr.readAsDataURL(file);
+      });
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Photo khuli nahi')); i.src = dataUrl; });
+      const MAX = 1900;
+      const scale = Math.min(1, MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const small = c.toDataURL('image/jpeg', 0.85);
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'image', image: small }) });
+      const d = await r.json();
+      if (!d.success) throw new Error(d.message || 'Bhej nahi paaya');
+      done();
+    } catch (e) { fail(e.message); }
+  }
+
+  async function sendText(text) {
+    m.textContent = ''; m.append(el('h1', { textContent: '⏳ Bhej raha hai…' }));
+    try {
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'text', text }) });
+      const d = await r.json();
+      if (!d.success) throw new Error(d.message || 'Bhej nahi paaya');
+      done();
+    } catch (e) { fail(e.message); }
+  }
+
+  function done() {
+    m.textContent = '';
+    m.append(el('h1', { textContent: '✅ Bhej diya!' }), el('p', { textContent: 'Ab computer ki screen par dekhein.' }));
+  }
+  function fail(msg) {
+    m.textContent = '';
+    m.append(el('h1', { textContent: '😕 Nahi gaya' }), el('p', { textContent: msg || 'Dobara try karein' }));
+    const b = el('button', { className: 'alt', textContent: '🔁 Dobara try karo' });
+    b.onclick = showPicker;
+    m.append(b);
+  }
+
+  if (!id) fail('Link galat hai - computer se QR dobara scan karein');
+  else showPicker();
+})();
+</script>
+</body>
+</html>

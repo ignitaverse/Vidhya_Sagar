@@ -11,13 +11,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Mukta:wght@400;500;600;700&family=Syne:wght@700;800&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style_futuristic.css?v=20261223">
-<link rel="stylesheet" href="css/style_additions.css?v=20261223">
-<link rel="stylesheet" href="css/style_typing_upgrade.css?v=20261223">
-<link rel="stylesheet" href="css/style_social.css?v=20261223">
-<link rel="stylesheet" href="css/style_player.css?v=20261223">
-<link rel="stylesheet" href="css/style_v4.css?v=20261223">
-<link rel="stylesheet" href="css/style_ocean.css?v=20261223">
+<link rel="stylesheet" href="css/style_futuristic.css?v=20261227">
+<link rel="stylesheet" href="css/style_additions.css?v=20261227">
+<link rel="stylesheet" href="css/style_typing_upgrade.css?v=20261227">
+<link rel="stylesheet" href="css/style_social.css?v=20261227">
+<link rel="stylesheet" href="css/style_player.css?v=20261227">
+<link rel="stylesheet" href="css/style_v4.css?v=20261227">
+<link rel="stylesheet" href="css/style_ocean.css?v=20261227">
 </head>
 <body>
 
@@ -176,16 +176,6 @@
         <div class="v4-sec" style="margin-top:18px"><h2>👑 Khazana: Premium</h2></div>
         <div class="os-tiers"><div class="tier-wood-bg os-tilt"><i>🪵</i>Wood</div><div class="tier-diamond-bg os-tilt"><i>💎</i>Diamond</div><div class="tier-elite-bg os-tilt"><i>👑</i>Elite</div></div>
         <div style="text-align:center"><button class="os-btn3d" onclick="switchTab('premium')">Plans dekhein →</button></div>
-        <div class="v4-sec" style="margin-top:22px"><h2>👥 Students</h2></div>
-        <div style="padding:0 14px 6px;position:relative">
-          <div id="search-box-wrap">
-            <span style="font-size:.95rem;color:var(--text3)">🔍</span>
-            <input type="text" id="user-search-inp" placeholder="Students search करें…" autocomplete="off">
-            <button id="search-clear-btn" onclick="clearSearch()" style="display:none;background:none;border:none;color:var(--text3);cursor:pointer;font-size:.85rem;padding:0 4px">✕</button>
-            <button onclick="openSearchHistory()" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:.82rem;padding:0 4px;white-space:nowrap">🕐 History</button>
-          </div>
-          <div id="search-results-dropdown" style="display:none;position:absolute;top:calc(100% - 4px);left:14px;right:14px;z-index:120"></div>
-        </div>
       </section>
 
       <section class="os-zone os-z4">
@@ -195,6 +185,7 @@
           <details><summary>Premium kaise milta hai?</summary>Premium tab mein plan chuno, Amazon gift card ka code daalo. Owner confirm karega, tab chalu hoga.</details>
           <details><summary>Video mein audio language ya subtitle kaise badlein?</summary>Player mein 🌐 (audio) ya CC (subtitle) dabayein. File ke andar jo tracks hain wo dikhenge; apni .srt file bhi laga sakte hain.</details>
           <details><summary>Computer par likha hua phone par kaise bhejein?</summary>Writer mein "📱 Phone par bhejo" dabayein, phone se QR scan karein — wahan se Instagram par share kar sakte hain. Computer par login ki zaroorat nahi.</details>
+          <details><summary>Phone se photo ya text computer par kaise laayein?</summary>Writer ke 📷 step mein "📲 Phone se lo" dabayein, phone se QR scan karein, phir photo bhejein ya text paste karein — seedha computer ki screen par aa jaayega.</details>
         </div>
         <div class="ad-banner">
           <div class="ad-tag">📢 Advertisement</div>
@@ -218,6 +209,17 @@
           </div>
         </details>
       </section>
+
+      <!-- FIX (ask): ab home PAGE ke andar normal content ki tarah hai (neeche
+           scroll karke milta hai), poori screen pe fixed/stick nahi raha. -->
+      <div id="song-bar" class="hidden" role="region" aria-label="Home music">
+        <div class="disc" aria-hidden="true"></div>
+        <div class="meta"><b id="song-title">Gyan Sagar Dhun</b><small id="song-state">Instrumental</small></div>
+        <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+        <button type="button" id="song-play" aria-label="Play ya pause">▶</button>
+        <button type="button" id="song-stop" aria-label="Gana band karein">⏹</button>
+      </div>
+
       <div class="os-floor"><span class="weeds" aria-hidden="true">🌿🐚🌿🐠🌿</span>Samundar ki tah tak pahunch gaye! 🏝<br>© 2026 VidyaSagar · Ignitaverse · Made with ❤️ for Students of India</div>
     </div>
 
@@ -334,6 +336,7 @@
               <div class="wr-drop-btns">
                 <label class="wr-primary sm">📁 Gallery<input type="file" id="wr-file" accept="image/*" hidden></label>
                 <label class="wr-ghost sm">📸 Camera<input type="file" id="wr-cam" accept="image/*" capture="environment" hidden></label>
+                <button type="button" class="wr-ghost sm" onclick="WriterModule.receiveFromPhone()">📲 Phone se lo</button>
               </div>
             </div>
           </div>
@@ -746,6 +749,11 @@
           <div class="settings-section">
             <div class="settings-section-title">Account Actions</div>
             <div class="settings-list">
+              <div class="settings-row" onclick="AccountSwitcher.openPicker()">
+                <div class="sr-icon" style="background:rgba(139,92,246,.15)">🔄</div>
+                <div class="sr-text"><div class="sr-label">Switch Account</div><div class="sr-sub">Ek se aadhik accounts ke beech</div></div>
+                <span class="sr-arrow">›</span>
+              </div>
               <div class="settings-row" onclick="doLogout()">
                 <div class="sr-icon" style="background:rgba(244,63,94,.12)">🚪</div>
                 <div class="sr-text"><div class="sr-label" style="color:#f43f5e">Log Out</div></div>
@@ -758,18 +766,10 @@
             </div>
           </div>
 
-          <!-- OWNER PANEL entry (naya) — regular users ke liye bhi
-               dikhta hai (secret ke bina koi nuksan nahi), tap karne par
-               password poochta hai; galat secret par kuchh nahi khulta. -->
-          <div class="settings-section">
-            <div class="settings-list">
-              <div class="settings-row" onclick="OwnerModule.openPanel()">
-                <div class="sr-icon" style="background:rgba(100,116,139,.15)">🔐</div>
-                <div class="sr-text"><div class="sr-label">Owner Panel</div><div class="sr-sub">Admin only</div></div>
-                <span class="sr-arrow">›</span>
-              </div>
-            </div>
-          </div>
+          <!-- FIX (ask): "Owner Panel" ka settings-row yahan se hata diya -
+               ab kisi ko bhi settings mein iska zikr tak nahi dikhta.
+               Isse khola jaata hai: Search (🔍) mein ek secret shabd
+               likhne se - dekho js/hub.js mein SECRET_TRIGGER. -->
           <div style="height:22px"></div>
         </div>
       </div>
@@ -1092,6 +1092,19 @@
         <div class="ss-title">💬 Chat</div>
       </div>
       <div class="chat-list-pad">
+        <!-- FEATURE (naya, pehle home page par thi): member search yahan
+             laaya gaya hai kyunki kisi student ko DM karne ka pehla kaam
+             hi use dhundna hai - ab home page par koi duplicate search nahi. -->
+        <div class="cl-search-label">👥 Member dhundo</div>
+        <div style="padding:0 0 6px;position:relative">
+          <div id="search-box-wrap">
+            <span style="font-size:.95rem;color:var(--text3)">🔍</span>
+            <input type="text" id="user-search-inp" placeholder="Students search करें…" autocomplete="off">
+            <button id="search-clear-btn" onclick="clearSearch()" style="display:none;background:none;border:none;color:var(--text3);cursor:pointer;font-size:.85rem;padding:0 4px">✕</button>
+            <button onclick="openSearchHistory()" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:.82rem;padding:0 4px;white-space:nowrap">🕐 History</button>
+          </div>
+          <div id="search-results-dropdown" style="display:none;position:absolute;top:calc(100% - 4px);left:0;right:0;z-index:120"></div>
+        </div>
         <div class="chat-type-card" onclick="openAIChat()">
           <div class="ctc-icon ai">🤖</div>
           <div class="ctc-info"><div class="ctc-name">AI Study Buddy</div><div class="ctc-desc">Ask anything — Gemini AI powered</div></div>
@@ -1146,6 +1159,12 @@
         <div class="ss-title" id="dm-thread-name">Chat</div>
       </div>
       <div class="chat-msgs-area" id="dm-msgs"></div>
+      <div id="dm-reply-preview-bar" style="display:none;align-items:center;gap:9px;padding:6px 13px;background:rgba(0,230,118,.07);border-top:1px solid rgba(0,230,118,.18);font-size:.76rem;color:#34d399;flex-shrink:0">
+        <span>↩️ Replying to:</span>
+        <span id="dm-reply-preview-text" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)"></span>
+        <button onclick="SocialModule.clearDMReply()" style="background:none;border:none;color:var(--text3);font-size:1rem;cursor:pointer;padding:3px 6px">✕</button>
+      </div>
+      <div class="swipe-hint-bar">💡 Swipe right on message to reply · Enter to send</div>
       <div class="chat-inp-bar">
         <div class="chat-inp-box" id="dm-inp-box">
           <textarea class="chat-ta" id="dm-inp" placeholder="Message लिखें…" rows="1" maxlength="1000"></textarea>
@@ -1620,14 +1639,6 @@
   </div>
 
   <!-- BOTTOM NAV -->
-  <!-- Home page ka gana -->
-  <div id="song-bar" class="hidden" role="region" aria-label="Home music">
-    <div class="disc" aria-hidden="true"></div>
-    <div class="meta"><b id="song-title">Gyan Sagar Dhun</b><small id="song-state">Instrumental</small></div>
-    <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
-    <button type="button" id="song-play" aria-label="Play ya pause">▶</button>
-    <button type="button" id="song-stop" aria-label="Gana band karein">⏹</button>
-  </div>
   <nav class="bottom-nav v4-nav" aria-label="Main">
     <button class="nav-tab active" data-tab="home" onclick="switchTab('home')">
       <span class="ni">🏠</span><span>Home</span>
@@ -1757,8 +1768,21 @@
             </div>
           </div>
           <p class="aerr hidden" id="s-err"></p>
-          <button type="submit" class="btn-primary w100" id="s-btn">🚀 Create Account</button>
+          <button type="submit" class="btn-primary w100" id="s-btn">Continue →</button>
         </form>
+      </div>
+      <div class="signup-form-inner" id="signup-contact-step" hidden>
+        <div class="sfh">
+          <div class="sfh-av">📱</div>
+          <div class="sfh-info"><h3>Contact Details</h3><p>Ek-do zaroori updates ke liye — chahein to Skip karein</p></div>
+        </div>
+        <div class="field"><label>Phone Number <span style="font-size:.72rem;color:var(--text3)">(optional)</span></label><input type="tel" id="s-phone" placeholder="10-digit mobile number" maxlength="15"></div>
+        <div class="field"><label>WhatsApp Number <span style="font-size:.72rem;color:var(--text3)">(agar phone se alag hai, optional)</span></label><input type="tel" id="s-whatsapp" placeholder="WhatsApp number" maxlength="15"></div>
+        <p class="aerr hidden" id="s-contact-err"></p>
+        <div style="display:flex;gap:10px;margin-top:4px">
+          <button type="button" class="btn-ghost" id="s-skip-btn" style="flex:1">Skip</button>
+          <button type="button" class="btn-primary" id="s-contact-btn" style="flex:2">🚀 Create Account</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1772,26 +1796,27 @@
 <!-- Supabase -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <!-- App Scripts -->
-<script src="js/shared.js?v=20261223"></script>
-<script src="js/config.js?v=20261223"></script>
-<script src="js/app.js?v=20261223"></script>
-<script src="js/owner.js?v=20261223"></script>
-<script src="js/quiz.js?v=20261223"></script>
-<script src="js/typing.js?v=20261223"></script>
-<script src="js/chat.js?v=20261223"></script>
-<script src="js/profile.js?v=20261223"></script>
-<script src="js/social.js?v=20261223"></script>
-<script src="js/games.js?v=20261223"></script>
-<script src="js/player.js?v=20261223"></script>
-<script src="js/writer_core.js?v=20261223"></script>
-<script src="js/writer.js?v=20261223"></script>
-<script src="js/hub.js?v=20261223"></script>
-<script src="js/premium.js?v=20261223"></script>
-<script src="js/vendor/qrcode.js?v=20261223"></script>
-<script src="js/handoff.js?v=20261223"></script>
-<script src="js/media.js?v=20261223"></script>
-<script src="js/recent.js?v=20261223"></script>
-<script src="js/song.js?v=20261223"></script>
-<script src="js/fx.js?v=20261223"></script>
+<script src="js/shared.js?v=20261227"></script>
+<script src="js/config.js?v=20261227"></script>
+<script src="js/app.js?v=20261227"></script>
+<script src="js/owner.js?v=20261227"></script>
+<script src="js/quiz.js?v=20261227"></script>
+<script src="js/typing.js?v=20261227"></script>
+<script src="js/chat.js?v=20261227"></script>
+<script src="js/profile.js?v=20261227"></script>
+<script src="js/social.js?v=20261227"></script>
+<script src="js/account-switcher.js?v=20261227"></script>
+<script src="js/games.js?v=20261227"></script>
+<script src="js/player.js?v=20261227"></script>
+<script src="js/writer_core.js?v=20261227"></script>
+<script src="js/writer.js?v=20261227"></script>
+<script src="js/hub.js?v=20261227"></script>
+<script src="js/premium.js?v=20261227"></script>
+<script src="js/vendor/qrcode.js?v=20261227"></script>
+<script src="js/handoff.js?v=20261227"></script>
+<script src="js/media.js?v=20261227"></script>
+<script src="js/recent.js?v=20261227"></script>
+<script src="js/song.js?v=20261227"></script>
+<script src="js/fx.js?v=20261227"></script>
 </body>
 </html>

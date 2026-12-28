@@ -25,6 +25,7 @@ const ChatModule=(()=>{
     openSubScreen('screen-group-chat');
     loadGroupMessages();
     startPolling();
+    if(typeof markGroupChatSeen==='function') markGroupChatSeen(); // naya-message badge (app.js) ke liye
     setTimeout(()=>{
       const inp=document.getElementById('group-inp');
       if(inp&&window.innerWidth<768) inp.focus();

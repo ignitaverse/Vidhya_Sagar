@@ -7,7 +7,15 @@ const VS_CONFIG = {
   /* ── Backend API ── */
   API: 'https://vidhya-sagar.onrender.com',
 
-  /* ── Home page ka gana: apni file assets/ mein daal kar yahan naam badlein (copyright wala gana mat daalein) ── */
+  /* ── Home page ka gana: apni file assets/ mein daal kar yahan naam badlein (copyright wala gana mat daalein) ──
+     Ek se zyada gaane rakhne hain? Unki file assets/ mein daal kar neeche
+     HOME_SONGS list mein ek-ek entry jod dein - jitni entries utne gaane,
+     aur har LOGIN par agla gana apne aap bajega (ghoom kar wapas pehle
+     par aa jaata hai). Sirf 1 entry rakhein to gana hamesha wahi bajega. */
+  HOME_SONGS: [
+    { src: 'assets/gyan-sagar-dhun.mp3', title: 'Gyan Sagar Dhun' },
+  ],
+  /* Purane naam - ab sirf tab tak use hote hain jab tak HOME_SONGS khaali na ho */
   HOME_SONG: 'assets/gyan-sagar-dhun.mp3',
   HOME_SONG_TITLE: 'Gyan Sagar Dhun',
 

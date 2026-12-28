@@ -1383,6 +1383,7 @@ a { text-decoration: none; color: inherit; }
    CHAT LIST
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 .chat-list-pad { padding: 16px; }
+.cl-search-label { font-weight: 800; font-size: .82rem; color: var(--text2); margin: 0 2px 8px; }
 .chat-type-card {
   background: var(--card); border: 1px solid var(--border);
   border-radius: var(--r2); padding: 16px 15px; margin-bottom: 11px;
@@ -1456,7 +1457,8 @@ a { text-decoration: none; color: inherit; }
 .chat-txt { word-break: break-word; }
 .chat-meta-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 4px; }
 .chat-tm { font-size: .65rem; color: var(--text3); }
-.chat-tks { font-size: .65rem; color: rgba(0,230,118,.7); }
+.chat-tks { font-size: .65rem; color: rgba(0,230,118,.7); letter-spacing: -1px; }
+.chat-tks.read { color: #34b1f7; } /* FEATURE (naya): "read" (triple tick) ko delivered se alag dikhane ke liye */
 .reply-preview { background: rgba(0,0,0,.2); border-left: 3px solid var(--cyan); border-radius: 5px; padding: 5px 8px; margin-bottom: 6px; font-size: .75rem; color: var(--text2); }
 
 .swipe-hint-bar { text-align: center; font-size: .7rem; color: var(--text3); padding: 4px 0; background: var(--bg2); border-top: 1px solid var(--border); flex-shrink: 0; }

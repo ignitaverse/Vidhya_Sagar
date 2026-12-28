@@ -162,9 +162,18 @@ const HubModule = (() => {
 
   const _match = (q, ...fields) => { const hay = fields.join(' ').toLowerCase(); return q.split(/\s+/).every(w => hay.includes(w)); };
 
+  // FEATURE (ask): "Owner Panel" ka settings-row ab hamesha chhupa rehta hai
+  // (kisi ko bhi nahi dikhta) - sirf yahi EXACT shabd Search (🔍) mein likhne
+  // se wo option dikhta hai. Click karne par OwnerModule.openPanel() khud
+  // apna "Secret Enter Karein" prompt dikhata hai - ye sirf us darwaze ko
+  // dhundne ka tareeka hai, asli taala wahi (backend-verified) secret hai.
+  // Badalna ho to bas yahi line edit karein.
+  const SECRET_TRIGGER = 'sagarowner';
+
   function _build(q) {
     q = q.trim().toLowerCase();
     const out = [];
+    if (q && q === SECRET_TRIGGER) return [{ g: '🔑 Hidden', icon: '🔑', t: 'Owner Panel', h: 'Tap karke secret code daalein', run: () => OwnerModule.openPanel() }];
     FEATURES.forEach(f => { if (!q || _match(q, f.t, f.kw)) out.push({ g: 'Features', icon: f.icon, t: f.t, h: f.h, run: f.run }); });
     if (q) {
       (_subjects || []).forEach(s => { if (_match(q, s.name, s.id, s.emoji)) out.push({ g: 'Quiz subjects', icon: s.emoji || '📘', t: s.name, h: `${s.count || ''} questions`, run: () => { goLearn('quiz'); setTimeout(() => QuizModule.openCategory(s), 60); } }); });

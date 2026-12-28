@@ -116,6 +116,61 @@ const Handoff = (() => {
     }
   }
 
-  return { open, pages };
+  /* ═══════════════════════════════════════════════════════════════
+     "Phone se lo": upar wale "Phone par bhejo" ka ULTA - computer ek
+     khaali QR dikhata hai, phone (bina login) us QR se photo ya text
+     seedha wapas computer ko bhej deta hai. 20 minute tak valid.
+     onImage(dataUrl) / onText(text) - jo bhi phone se aaye wahi call hota hai.
+  ═══════════════════════════════════════════════════════════════ */
+  async function receive({ onImage, onText } = {}) {
+    document.querySelector('.hf-ov')?.remove();
+    const ov = document.createElement('div');
+    ov.className = 'modal-ov hf-ov';
+    ov.style.zIndex = 800;
+    ov.innerHTML = `<div class="hf-box" role="dialog" aria-modal="true" aria-label="Phone se lo">
+      <h3>📲 Phone se lo</h3>
+      <p>Apne phone ke camera se QR scan karein, phir photo bhejein ya text paste karein — seedha yahan aa jaayega. <b>Is computer par login karne ki zaroorat nahi.</b></p>
+      <div class="hf-qr">⏳ QR ban raha hai…</div>
+      <p class="hf-link" style="text-align:center;word-break:break-all"></p>
+      <p class="hf-status" style="text-align:center;min-height:1.2em"></p>
+      <div style="text-align:center"><button class="lim-close" data-a="close">Band karein</button></div></div>`;
+    document.body.appendChild(ov);
+    let poll = null;
+    const stop = () => { if (poll) { clearInterval(poll); poll = null; } };
+    ov.addEventListener('click', e => {
+      const a = e.target.closest('[data-a]')?.dataset.a;
+      if (e.target === ov || a === 'close') { stop(); ov.remove(); }
+    });
+    const qr = ov.querySelector('.hf-qr');
+    try {
+      const r = await fetch(VS_CONFIG.API + '/api/receive', { method: 'POST' });
+      const d = await r.json();
+      if (!d.success) throw new Error(d.message);
+      const link = new URL('receive.html?id=' + encodeURIComponent(d.id), location.href).href;
+      const code = qrcode(0, 'M');
+      code.addData(link);
+      code.make();
+      qr.innerHTML = code.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+      ov.querySelector('.hf-link').textContent = `Ya phone mein ye link kholein (20 minute tak): ${link}`;
+      poll = setInterval(async () => {
+        try {
+          const rr = await fetch(VS_CONFIG.API + '/api/receive/' + encodeURIComponent(d.id));
+          const dd = await rr.json();
+          if (!dd.success) { stop(); ov.querySelector('.hf-status').textContent = 'Session khatam ho gaya - "Phone se lo" dobara dabayein.'; return; }
+          if (dd.status === 'done') {
+            stop();
+            ov.querySelector('.hf-status').textContent = '✅ Mil gaya!';
+            if (dd.type === 'image' && onImage) onImage(dd.image);
+            else if (dd.type === 'text' && onText) onText(dd.text);
+            setTimeout(() => ov.remove(), 700);
+          }
+        } catch (_) {}
+      }, 2500);
+    } catch (e) {
+      qr.textContent = 'QR nahi ban paya (server band ya internet). Thodi der baad try karein.';
+    }
+  }
+
+  return { open, pages, receive };
 })();
 window.Handoff = Handoff;

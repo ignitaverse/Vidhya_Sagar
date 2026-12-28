@@ -146,9 +146,12 @@ h1,h2,h3,.games-hero h2,.v4-title,.sec-h h2 { font-family:var(--ff-head) !import
 #vs-edges.hit-b .b::after { bottom:0; transform:scaleY(-1); }
 @keyframes osHit { 0% { opacity:1; transform:scaleY(1.8); } 100% { opacity:0; transform:scaleY(1); } }
 
-/* ═══════════ HOME SONG BAR ═══════════ */
-#song-bar { position:fixed; left:10px; right:10px; bottom:calc(var(--bot-h) + 8px + env(safe-area-inset-bottom,0px)); z-index:250; display:flex; align-items:center; gap:10px;
-  max-width:520px; margin:0 auto; padding:8px 10px; border-radius:18px; background:color-mix(in srgb,var(--card) 92%,transparent); border:1px solid var(--border3);
+/* ═══════════ HOME SONG BAR ═══════════
+   FIX (ask): pehle poori screen ke bottom se "stick"/fixed tha (hamesha
+   float karta rehta); ab home PAGE ke andar, content ke saath normal flow
+   mein hai - neeche scroll karke hi dikhta hai (os-floor footer ke upar). */
+#song-bar { display:flex; align-items:center; gap:10px;
+  max-width:420px; margin:26px auto 4px; padding:10px 12px; border-radius:18px; background:color-mix(in srgb,var(--card) 92%,transparent); border:1px solid var(--border3);
   backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); box-shadow:0 6px 0 rgba(0,0,0,.22), 0 14px 30px rgba(0,0,0,.35); }
 #song-bar.hidden { display:none; }
 #song-bar .disc { flex:0 0 40px; height:40px; border-radius:50%; display:grid; place-items:center; font-size:1rem;
@@ -164,7 +167,6 @@ h1,h2,h3,.games-hero h2,.v4-title,.sec-h h2 { font-family:var(--ff-head) !import
 #song-bar .eq i:nth-child(2) { animation-delay:.2s } #song-bar .eq i:nth-child(3) { animation-delay:.45s }
 @keyframes osEq { 50% { height:17px; } }
 #song-bar button { flex:0 0 38px; height:38px; border-radius:12px; border:1px solid var(--border2); background:var(--card3); color:var(--text); font-size:1rem; cursor:pointer; }
-#screen-home { scroll-padding-bottom:90px; }
 
 /* ═══════════ TIER BADGE + PREMIUM TAB ═══════════ */
 .tier-badge { display:inline-flex; align-items:center; gap:3px; vertical-align:middle; padding:1px 8px; margin-left:4px; border-radius:99px; font:800 .66rem var(--ff); letter-spacing:.02em; white-space:nowrap; box-shadow:0 2px 6px rgba(0,0,0,.25); }
@@ -256,6 +258,17 @@ h1,h2,h3,.games-hero h2,.v4-title,.sec-h h2 { font-family:var(--ff-head) !import
 .hf-box h3 { margin:0 0 4px; } .hf-box p { margin:0 0 12px; font-size:.8rem; color:var(--text2); }
 .hf-qr { display:grid; place-items:center; padding:14px; background:#fff; border-radius:18px; width:max-content; margin:0 auto 10px; min-width:200px; min-height:200px; color:#123; }
 .hf-qr svg { display:block; width:220px; height:220px; }
+/* FEATURE (naya): account-switcher.js ki "Switch Account" list */
+.acs-list { display:flex; flex-direction:column; gap:8px; max-height:50vh; overflow-y:auto; }
+.acs-row { display:flex; align-items:center; gap:11px; padding:10px; border-radius:16px; background:var(--bg3); cursor:pointer; transition:background .15s; }
+.acs-row:not(.acs-current):active { background:var(--bg4,rgba(255,255,255,.06)); }
+.acs-row.acs-current { cursor:default; opacity:.85; }
+.acs-av { width:42px; height:42px; min-width:42px; border-radius:50%; background:var(--bg4,rgba(255,255,255,.08)); display:grid; place-items:center; font-size:1.3rem; overflow:hidden; }
+.acs-mid { flex:1; min-width:0; }
+.acs-name { font-weight:700; font-size:.92rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.acs-sub { font-size:.76rem; color:var(--text3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.acs-tick { color:#10b981; font-size:1.1rem; font-weight:800; }
+.acs-remove { background:none; border:0; color:var(--text3); font-size:1rem; cursor:pointer; padding:6px; }
 .hf-pages { display:flex; gap:8px; overflow-x:auto; padding:4px 0 10px; } .hf-pages img { height:150px; border-radius:10px; border:1px solid var(--border2); }
 .hf-row { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:10px; }
 

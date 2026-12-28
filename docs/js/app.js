@@ -339,7 +339,13 @@ function openAuth(tab = 'login') {
   switchAuthTab(tab);
   if (tab === 'signup') setTimeout(initGhibliScene, 100);
 }
-function closeAuth() { document.getElementById('auth-modal').classList.add('hidden'); }
+function closeAuth() {
+  document.getElementById('auth-modal').classList.add('hidden');
+  // Agla baar "Open Briefcase" taaza shuru ho - beech mein chhoda gaya
+  // contact-step wapas details-form ke peeche chhup jaaye.
+  backToSignupDetails();
+  _pendingSignup = null;
+}
 
 /* ── Generic confirm modal (naya) ──────────────────────────────────────
    showConfirm({icon, title, body, okText, cancelText, danger}) -> Promise<boolean>
@@ -424,8 +430,10 @@ async function doLogin(email, password) {
     token = d.token; userData = d.user;
     localStorage.setItem('vs_token', token);
     localStorage.setItem('vs_user', JSON.stringify(userData));
+    if (typeof AccountSwitcher !== 'undefined') AccountSwitcher.remember(userData, token);
     touchActivity();
     updateAuthUI(); closeAuth();
+    if (typeof HomeSong !== 'undefined') HomeSong.rotateOnLogin();
     showToast(`Welcome back, ${userData.name}! 👋`, 'success');
     loadStats();
     ProfileModule.render();
@@ -434,19 +442,67 @@ async function doLogin(email, password) {
   finally { btn.textContent = 'Log In'; btn.disabled = false; }
 }
 
-async function doSignup(name, email, password) {
-  const btn = document.getElementById('s-btn'), err = document.getElementById('s-err');
-  btn.textContent = '⏳ Creating…'; btn.disabled = true; err.classList.add('hidden');
+/* ── Signup, step 2: phone/WhatsApp (dono optional, Skip ka option) ──
+   signup-form (naam/email/password) submit hote hi account turant nahi
+   banta - goToContactStep() pehle contact details maangta hai, phir
+   finishSignup() hi asli /api/auth/signup call karta hai. */
+let _pendingSignup = null;
+function goToContactStep(name, email, password) {
+  _pendingSignup = { name, email, password };
+  document.getElementById('signup-form-inner')?.classList.add('hidden');
+  const step = document.getElementById('signup-contact-step');
+  if (step) step.hidden = false;
+  setTimeout(() => document.getElementById('s-phone')?.focus(), 60);
+}
+function backToSignupDetails() {
+  const step = document.getElementById('signup-contact-step');
+  if (step) step.hidden = true;
+  document.getElementById('signup-form-inner')?.classList.remove('hidden');
+}
+const PHONE_RE = /^[0-9+\-\s()]{7,15}$/;
+async function finishSignup(skip) {
+  if (!_pendingSignup) return;
+  const err = document.getElementById('s-contact-err');
+  if (err) err.classList.add('hidden');
+  let phone = '', whatsapp = '';
+  if (!skip) {
+    phone = document.getElementById('s-phone').value.trim();
+    whatsapp = document.getElementById('s-whatsapp').value.trim();
+    if ((phone && !PHONE_RE.test(phone)) || (whatsapp && !PHONE_RE.test(whatsapp))) {
+      if (err) { err.textContent = 'Number sahi format mein likhein, ya Skip dabayein'; err.classList.remove('hidden'); }
+      return;
+    }
+  }
+  const skipBtn = document.getElementById('s-skip-btn'), goBtn = document.getElementById('s-contact-btn');
+  if (skipBtn) skipBtn.disabled = true;
+  if (goBtn) { goBtn.disabled = true; goBtn.textContent = '⏳ Creating…'; }
+  const { name, email, password } = _pendingSignup;
+  try { await doSignup(name, email, password, phone, whatsapp); }
+  finally {
+    if (skipBtn) skipBtn.disabled = false;
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = '🚀 Create Account'; }
+  }
+}
+
+async function doSignup(name, email, password, phone = '', whatsapp = '') {
   try {
-    const d = await apiFetch('/api/auth/signup', { method: 'POST', body: JSON.stringify({ name, email, password }) });
+    const d = await apiFetch('/api/auth/signup', { method: 'POST', body: JSON.stringify({ name, email, password, phone, whatsapp }) });
     token = d.token; userData = d.user;
     localStorage.setItem('vs_token', token);
     localStorage.setItem('vs_user', JSON.stringify(userData));
+    if (typeof AccountSwitcher !== 'undefined') AccountSwitcher.remember(userData, token);
     touchActivity();
     updateAuthUI(); closeAuth(); showCelebration();
+    if (typeof HomeSong !== 'undefined') HomeSong.rotateOnLogin();
     showToast(`Welcome, ${name}! 🚀`, 'success');
-  } catch (e) { err.textContent = e.message; err.classList.remove('hidden'); }
-  finally { btn.textContent = '🚀 Create Account'; btn.disabled = false; }
+    _pendingSignup = null;
+  } catch (e) {
+    // Email pehle se registered jaisi galtiyon ko theek karne ke liye naam/email/password
+    // wapas dikhao, taaki phone/WhatsApp dobara na bharna pade jab wapas aaye.
+    backToSignupDetails();
+    const errEl = document.getElementById('s-err');
+    if (errEl) { errEl.textContent = e.message; errEl.classList.remove('hidden'); }
+  }
 }
 
 function doLogout() {
@@ -592,14 +648,68 @@ function startGuestPing() {
 }
 
 /* ── Notifications ── */
+/* ═══════════════════════════════════════════════════════════════
+   FEATURE (naya): "jab bhi koi message aaye notification jaani chahiye" -
+   DM aur group chat dono ke liye ek unified badge (🔔 wale number mein
+   jud jaata hai) + toast, jab tak app/tab khuli hai (background push
+   nahi - uske liye alag Web Push system chahiye hoga, abhi ke polling
+   architecture mein yahi sabse turant/testable raasta hai).
+═══════════════════════════════════════════════════════════════ */
+let _announceUnread = 0, _msgBadgeExtra = 0;
+let _prevDMUnread = 0, _latestGroupMsgId = null, _seenGroupMsgId = localStorage.getItem('vs_group_seen_id') || null, _groupToasted = false;
+let _msgPollTimer = null;
+
+function _paintUnifiedBadge() {
+  const b = document.getElementById('notif-badge');
+  const total = _announceUnread + _msgBadgeExtra;
+  if (b) { b.textContent = total > 9 ? '9+' : String(total); b.classList.toggle('hidden', !total); }
+}
+
+/** Group chat khulte hi (chat.js ke openGroupChat se) bulaya jaata hai -
+    "naya group message" flag saaf ho jaata hai. */
+function markGroupChatSeen() {
+  if (_latestGroupMsgId) { _seenGroupMsgId = _latestGroupMsgId; localStorage.setItem('vs_group_seen_id', _seenGroupMsgId); }
+  _groupToasted = false;
+  _msgBadgeExtra = _prevDMUnread; // group ka contribution hata do - agla poll poora taaza gin lega
+  _paintUnifiedBadge();
+}
+
+async function pollNewMessages(toastIfNew) {
+  if (!token) { _msgBadgeExtra = 0; _paintUnifiedBadge(); return; }
+  let unreadDMs = 0;
+  try {
+    const d = await apiFetch('/api/messages/conversations');
+    unreadDMs = (d.conversations || []).reduce((a, c) => a + (c.unread || 0), 0);
+  } catch (_) { /* logged out ya server down - chup chaap skip */ }
+  if (toastIfNew && unreadDMs > _prevDMUnread) showToast('💬 Naya message aaya', 'info');
+  _prevDMUnread = unreadDMs;
+
+  let groupNew = false;
+  try {
+    const g = await apiFetch('/api/chat/latest');
+    if (g.lastId) {
+      _latestGroupMsgId = g.lastId;
+      if (_seenGroupMsgId === null) { _seenGroupMsgId = g.lastId; localStorage.setItem('vs_group_seen_id', g.lastId); } // pehli baar - sab "already seen" maano
+      groupNew = g.lastId !== _seenGroupMsgId;
+    }
+  } catch (_) {}
+  const onGroupScreen = !!document.getElementById('screen-group-chat')?.classList.contains('active');
+  if (onGroupScreen) { groupNew = false; if (_latestGroupMsgId) { _seenGroupMsgId = _latestGroupMsgId; localStorage.setItem('vs_group_seen_id', _seenGroupMsgId); } }
+  if (toastIfNew && groupNew && !_groupToasted) { showToast('💬 Group mein naya message aaya', 'info'); _groupToasted = true; }
+  if (!groupNew) _groupToasted = false;
+
+  _msgBadgeExtra = unreadDMs + (groupNew ? 1 : 0);
+  _paintUnifiedBadge();
+}
+
 async function refreshNotifBadge() {
   try {
     const d = await apiFetch('/api/notifications');
     const readIds = JSON.parse(localStorage.getItem('vs_read_notifs') || '[]');
-    const u = (d.notifications || []).filter(n => !readIds.includes(String(n._id))).length;
-    const b = document.getElementById('notif-badge');
-    if (b) { b.textContent = u; b.classList.toggle('hidden', !u); }
+    _announceUnread = (d.notifications || []).filter(n => !readIds.includes(String(n._id))).length;
   } catch (e) { console.warn('[Notification badge update failed]', e); }
+  _paintUnifiedBadge();
+  pollNewMessages(false); // baseline set karo (pehli baar toast nahi, sirf gin lo)
 }
 
 async function loadNotifications() {
@@ -613,11 +723,21 @@ async function loadNotifications() {
     const unread = items.filter(n => !readIds.includes(String(n._id))).length;
     const badge = document.getElementById('notif-badge');
     if (badge) { badge.textContent = unread; badge.classList.toggle('hidden', unread === 0); }
+    list.innerHTML = '';
+    // FEATURE (naya): naye DM/group messages ka turant raasta, isi list ke
+    // sabse upar - announcements se alag isliye ki wo yahan store nahi hote.
+    if (_msgBadgeExtra > 0) {
+      const mc = document.createElement('div');
+      mc.className = 'notif-card unread';
+      mc.style.cursor = 'pointer';
+      mc.innerHTML = `<div class="notif-title">💬 ${_msgBadgeExtra} naye message${_msgBadgeExtra > 1 ? 's' : ''}</div><div class="notif-body">Dekhne ke liye tap karein</div>`;
+      mc.addEventListener('click', () => { closeSubScreen('screen-notifications'); openChatList(); });
+      list.appendChild(mc);
+    }
     if (!items.length) {
-      list.innerHTML = '<div class="vs-empty"><span class="ve-icon">🔔</span>No notifications yet</div>';
+      if (!_msgBadgeExtra) list.innerHTML = '<div class="vs-empty"><span class="ve-icon">🔔</span>No notifications yet</div>';
       return;
     }
-    list.innerHTML = '';
     items.forEach(n => {
       const d2 = new Date(n.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       const isRead = readIds.includes(String(n._id));
@@ -801,8 +921,14 @@ function bindEvents() {
   });
   document.getElementById('signup-form').addEventListener('submit', e => {
     e.preventDefault();
-    doSignup(document.getElementById('s-name').value.trim(), document.getElementById('s-email').value.trim(), document.getElementById('s-pass').value);
+    const name = document.getElementById('s-name').value.trim();
+    const email = document.getElementById('s-email').value.trim();
+    const password = document.getElementById('s-pass').value;
+    if (!name || !email || !password) return;
+    goToContactStep(name, email, password);
   });
+  document.getElementById('s-skip-btn')?.addEventListener('click', () => finishSignup(true));
+  document.getElementById('s-contact-btn')?.addEventListener('click', () => finishSignup(false));
   document.getElementById('g-open-btn')?.addEventListener('click', openBriefcase);
   document.getElementById('ghibli-stage')?.addEventListener('click', openBriefcase);
   document.getElementById('auth-modal').addEventListener('click', e => { if (e.target.id === 'auth-modal') closeAuth(); });
@@ -863,6 +989,10 @@ async function init() {
       const me = await apiFetch('/api/auth/me');
       userData = me.user;
       localStorage.setItem('vs_user', JSON.stringify(userData));
+      // FEATURE (naya): har load par current account switcher-list mein
+      // taaza ho jaata hai - purane (feature se pehle wale) logged-in users
+      // bhi apne aap list mein aa jaate hain, kuch alag se karna nahi padta.
+      if (typeof AccountSwitcher !== 'undefined') AccountSwitcher.remember(userData, token);
     } catch (e) {
       // sirf sach mein galat/expire token par logout; server so raha ho ya DB band ho to login bana rahe
       if (e.status === 401) {
@@ -896,6 +1026,12 @@ async function init() {
   setInterval(loadStats, 60000);
 
   refreshNotifBadge();   // broadcast guest ko bhi dikhe
+  // FEATURE (naya): message-badge/toast - pehla call sirf baseline set
+  // karta hai (refreshNotifBadge ke andar, toast nahi), uske baad har
+  // 25s mein check hota hai aur tab wapas foreground mein aane par bhi.
+  if (_msgPollTimer) clearInterval(_msgPollTimer);
+  _msgPollTimer = setInterval(() => pollNewMessages(true), 25000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && token) pollNewMessages(true); });
 
   history.replaceState({ tab: 'home', type: 'tab' }, '', '#home');
   await new Promise(r => setTimeout(r, 1100));

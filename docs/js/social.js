@@ -6,6 +6,7 @@ const SocialModule = (() => {
   let viewedUser = null;   // the profile currently open in screen-user-profile
   let dmThreadUser = null; // the other user's id/info for the currently-open DM thread
   let dmPollTimer = null;
+  let _dmReplyingTo = null; // FEATURE (naya): swipe-to-reply ke liye pending reply {sender,text}
 
   function _avatarHtml(u) {
     // FIX (real bug): u.photo backend mein bina format-validation ke store
@@ -242,6 +243,7 @@ const SocialModule = (() => {
   function openDMThread(userId, userHint) {
     if (!token || !userData) { openAuth('login'); return; }
     dmThreadUser = { id: userId, ...userHint };
+    clearDMReply(); // pichhle thread se koi reply-bar khuli reh gayi ho to saaf
     openSubScreen('screen-dm-thread');
     const nameEl = document.getElementById('dm-thread-name');
     if (nameEl && userHint) nameEl.textContent = userHint.username ? '@' + userHint.username : userHint.name;
@@ -254,6 +256,7 @@ const SocialModule = (() => {
   function closeDMThread() {
     _stopDmPolling();
     dmThreadUser = null;
+    clearDMReply();
     closeSubScreen('screen-dm-thread');
   }
   function _stopDmPolling() { if (dmPollTimer) { clearInterval(dmPollTimer); dmPollTimer = null; } }
@@ -275,6 +278,57 @@ const SocialModule = (() => {
     }
   }
 
+  /* FEATURE (naya): "triple tick" - single = sent (dono null), double =
+     deliveredAt set (dusre ke device/inbox tak pahunch gaya), triple =
+     readAt set (thread khola). Dekho backend/routes/messages.js. */
+  function _ticksHtml(m) {
+    if (!m.mine) return '';
+    if (m.readAt) return '<span class="chat-tks read">✓✓✓</span>';
+    if (m.deliveredAt) return '<span class="chat-tks">✓✓</span>';
+    return '<span class="chat-tks">✓</span>';
+  }
+
+  function _buildDMRow(m, time) {
+    const row = document.createElement('div');
+    row.className = `chat-row ${m.mine ? 'sent' : 'recv'}`;
+    row.dataset.text = (m.message || '').substring(0, 80);
+    row.dataset.sender = m.mine ? 'You' : (dmThreadUser?.username ? '@' + dmThreadUser.username : (dmThreadUser?.name || 'User'));
+    const replyHtml = m.replyTo
+      ? `<div class="reply-preview">↩️ ${_e(m.replyTo.sender)}: ${_e(m.replyTo.text)}</div>`
+      : '';
+    row.innerHTML = `<div class="chat-bub">${replyHtml}<div class="chat-txt">${_e(m.message)}</div><div class="chat-meta-row"><span class="chat-tm">${time}</span>${_ticksHtml(m)}</div></div>`;
+
+    /* Swipe to reply — group chat (chat.js) jaisa hi gesture */
+    let sx = 0, sy = 0;
+    row.addEventListener('touchstart', e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+    row.addEventListener('touchmove', e => {
+      const dx = e.touches[0].clientX - sx, dy = Math.abs(e.touches[0].clientY - sy);
+      if (dx > 20 && dy < 30) row.style.transform = `translateX(${Math.min(dx * .45, 55)}px)`;
+    }, { passive: true });
+    row.addEventListener('touchend', e => {
+      const dx = e.changedTouches[0].clientX - sx;
+      row.style.transform = ''; row.style.transition = 'transform .2s ease';
+      setTimeout(() => row.style.transition = '', 220);
+      if (dx > 50) _dmSetReply({ text: row.dataset.text, sender: row.dataset.sender });
+    }, { passive: true });
+
+    return row;
+  }
+
+  function _dmSetReply(msg) {
+    _dmReplyingTo = msg;
+    const bar = document.getElementById('dm-reply-preview-bar');
+    const txt = document.getElementById('dm-reply-preview-text');
+    if (bar) bar.style.display = 'flex';
+    if (txt) txt.textContent = `${msg.sender}: ${msg.text}`;
+    document.getElementById('dm-inp')?.focus();
+  }
+  function clearDMReply() {
+    _dmReplyingTo = null;
+    const bar = document.getElementById('dm-reply-preview-bar');
+    if (bar) bar.style.display = 'none';
+  }
+
   function _renderThreadMsgs(container, msgs) {
     const atBottom = container.scrollHeight - container.scrollTop <= container.clientHeight + 80;
     container.innerHTML = '';
@@ -291,10 +345,7 @@ const SocialModule = (() => {
         div.innerHTML = `<span>${ds}</span>`; container.appendChild(div); lastDate = ds;
       }
       const time = at.toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit' });
-      const row = document.createElement('div');
-      row.className = `chat-row ${m.mine ? 'sent' : 'recv'}`;
-      row.innerHTML = `<div class="chat-bub"><div class="chat-txt">${_e(m.message)}</div><div class="chat-meta-row"><span class="chat-tm">${time}</span>${m.mine?'<span class="chat-tks">✓✓</span>':''}</div></div>`;
-      container.appendChild(row);
+      container.appendChild(_buildDMRow(m, time));
     });
     if (atBottom) container.scrollTop = container.scrollHeight;
   }
@@ -308,8 +359,9 @@ const SocialModule = (() => {
     if (!text) return;
     _sendingDM = true;
     inp.value = ''; inp.style.height = 'auto';
+    const reply = _dmReplyingTo; clearDMReply();
     try {
-      await apiFetch(`/api/messages/${dmThreadUser.id}`, { method: 'POST', body: JSON.stringify({ message: text }) });
+      await apiFetch(`/api/messages/${dmThreadUser.id}`, { method: 'POST', body: JSON.stringify({ message: text, replyTo: reply || undefined }) });
       _loadThread(dmThreadUser.id, true);
     } catch (e) {
       showToast('Message नहीं गया: ' + e.message, 'error');
@@ -343,5 +395,5 @@ const SocialModule = (() => {
   window.closeDMThread   = closeDMThread;
   window.openDMInbox     = openDMInbox;
 
-  return { init, openUserProfile, openUserProfileByUsername, openDMInbox, openDMThread, closeDMThread, stopDmPolling, sendFriendRequest, respondFriendRequest, unfriend };
+  return { init, openUserProfile, openUserProfileByUsername, openDMInbox, openDMThread, closeDMThread, stopDmPolling, sendFriendRequest, respondFriendRequest, unfriend, clearDMReply };
 })();
