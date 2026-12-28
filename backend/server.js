@@ -320,6 +320,19 @@ app.get('/api/chat', async (req, res) => {
   } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
 });
 
+// FEATURE (naya): naya-message badge/notification ke liye - poora /api/chat
+// (60 messages) baar-baar poll karna mehenga hai, isliye sirf aakhri
+// message ka id/time, jisse frontend compare kar sake ki naya aaya ki nahi.
+app.get('/api/chat/latest', async (req, res) => {
+  try {
+    const user = await getAuthUser(req);
+    if (!user) return res.status(401).json({ success: false, message: 'Login required' });
+    const ChatMessage = require('./models/ChatMessage');
+    const last = await ChatMessage.findOne().sort({ createdAt: -1 }).select('_id createdAt').lean();
+    res.json({ success: true, lastId: last?._id || null, lastAt: last?.createdAt || null });
+  } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
+});
+
 app.post('/api/chat', async (req, res) => {
   try {
     const user = await getAuthUser(req);
@@ -421,6 +434,7 @@ app.use('/api/messages',require('./routes/messages'));
 app.use('/api/player',  require('./routes/player'));
 app.use('/api/limits',  require('./routes/limits'));
 app.use('/api/share',   require('./routes/share'));
+app.use('/api/receive', require('./routes/receive'));
 app.use('/api/ai',      require('./routes/ocr'));
 app.use('/api/telegram',require('./routes/telegram'));
 

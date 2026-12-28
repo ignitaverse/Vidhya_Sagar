@@ -16,6 +16,14 @@ const { istDay } = require('./limits');
 const TOKEN = () => process.env.TELEGRAM_BOT_TOKEN || '';
 const OWNER = () => String(process.env.TELEGRAM_OWNER_ID || '').trim();
 const enabled = () => !!(TOKEN() && OWNER());
+// FEATURE (naya): signup/login archive - ALAG channel, OWNER_ID wale private
+// chat se nahi milata. Owner naya channel banayein, isi bot ko admin ke
+// taur par add karein, channel mein ek message bhejein, phir /id us
+// channel mein bhejein (ya @getidsbot jaisa kisi se) taaki chat ID mile -
+// wahi TELEGRAM_ARCHIVE_CHAT_ID mein daalein (channel ID hamesha ek minus
+// sign ke saath shuru hoti hai, jaise -1001234567890).
+const ARCHIVE = () => String(process.env.TELEGRAM_ARCHIVE_CHAT_ID || '').trim();
+const archiveEnabled = () => !!(TOKEN() && ARCHIVE());
 const secretToken = () => crypto.createHash('sha256').update('vs-tg|' + TOKEN()).digest('hex').slice(0, 48);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -30,13 +38,36 @@ async function call(method, body) {
   } catch (e) { console.warn('[telegram]', method, e.message); return null; }
 }
 const send = (text, extra = {}) => (enabled() ? call('sendMessage', { chat_id: OWNER(), text, parse_mode: 'HTML', disable_web_page_preview: true, ...extra }) : null);
+const sendArchive = (text) => (archiveEnabled() ? call('sendMessage', { chat_id: ARCHIVE(), text, parse_mode: 'HTML', disable_web_page_preview: true }) : null);
 const buttons = rows => ({ reply_markup: { inline_keyboard: rows } });
 const decideButtons = id => buttons([[{ text: '✅ Approve', callback_data: `ap:${id}` }, { text: '❌ Reject', callback_data: `rj:${id}` }]]);
 
+// FEATURE (naya): #u<id> is message ke end mein - taaki owner is gift-card
+// message ko bhi (sirf "Chat with Owner" messages ko nahi) seedha
+// swipe-reply kar sake, jaise /code 30 wood likh kar - dekho neeche
+// handleUpdate() mein jahan is tag se jaana jaata hai ki code/jawab KISE
+// bhejna hai.
 const cardText = (r, user, code) =>
   `🎁 <b>Premium gift card</b>\n👤 ${esc(user?.name)} (@${esc(user?.username || '-')})\n✉️ ${esc(user?.email)}\n` +
   `📦 ${premium.tierLabel(r.tier)} · ${r.days} din · ₹${r.price}\n🔑 Code: <code>${esc(code)}</code>\n\n` +
-  `Pehle Amazon par code redeem karke ₹${r.price} check karein, phir Approve dabayein.`;
+  `Pehle Amazon par code redeem karke ₹${r.price} check karein, phir Approve dabayein.\n` +
+  `<i>Code bhejna ho to isi message ko <code>/code 30 wood</code> jaisa swipe-reply karein.</i>\n#u${user?._id}`;
+
+/* FEATURE (naya): signup/login har baar isi se log hota hai (archive
+   channel mein) - agar TELEGRAM_ARCHIVE_CHAT_ID set hai. Password
+   JAAN-BOOJH KAR yahan kabhi nahi bheja jaata: wo bcrypt se hash hoke DB
+   mein hai (dekho models/User.js), aur usse plain-text mein Telegram par
+   bhejna poore site ke sabhi users ka asli password ek hi jagah (chat
+   history + bot token) par khatre mein daal deta - bahut log dusri
+   jagah bhi wahi password use karte hain, isliye ek leak kai accounts
+   todh sakta. Jo maanga gaya tha (username, email, time) wo sab jaata hai. */
+function archiveAuthEvent(user, event) {
+  if (!archiveEnabled() || !user) return null;
+  const label = event === 'signup' ? '🆕 Naya signup' : '🔑 Login';
+  const when = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium' });
+  return sendArchive(
+    `${label}\n👤 ${esc(user.name)} (@${esc(user.username || '-')})\n✉️ ${esc(user.email)}\n🕒 ${esc(when)} IST`);
+}
 
 async function notifyGiftCard(r, user, code) {
   const msg = await send(cardText(r, user, code), decideButtons(r._id));
@@ -59,7 +90,8 @@ const HELP = `<b>VidyaSagar Owner Bot</b>\n
 /cancel email_or_username — Premium band
 /code days tier — redeem code banao
 (tier: ${Object.keys(TIERS).join(' / ')})
-User ka chat message aaye to use swipe-reply karke jawab dein.`;
+User ka chat message ya gift-card request aaye to use swipe-reply karke jawab dein.
+Usi reply mein <code>/code 30 wood</code> likhein to code seedha USI user ko (DM + notification) chala jaata hai.`;
 
 async function broadcast(body) {
   let title = '📢 Announcement';
@@ -143,6 +175,27 @@ async function handleUpdate(u) {
     return;
   }
   const uid = (m.reply_to_message?.text || '').match(/#u([a-f0-9]{24})/)?.[1];
+  // FEATURE (naya): tagged message (gift-card request YA chat) ko reply
+  // karte waqt /code likhein to wahi tagged user ko code mil jaata hai -
+  // pehle /code sirf OWNER ko wapas bhejta tha, use kisi aur tak pahunchane
+  // ka koi seedha raasta nahi tha.
+  if (uid && cmd === '/code') {
+    const days = parseInt(args[0], 10), tier = String(args[1] || 'diamond').toLowerCase();
+    if (!(days > 0 && days <= 3650) || !TIERS[tier]) return send('Aise likhein (isi reply mein): <code>/code 30 wood</code>');
+    const targetUser = await User.findById(uid).catch(() => null);
+    if (!targetUser) return send('Ye user ab nahi mila (account delete ho chuka hoga).');
+    const c = await premium.createCode(days, tier, 'telegram-reply');
+    const codeMsg = `🎁 Aapke liye ${premium.tierLabel(tier)} Premium code aaya hai:\n\n${c.code}\n\nPremium tab mein "Code redeem karein" mein ye daal dein - ${days} din ka Premium turant chalu ho jaayega.\n(Is code se redeem karne ki last date: ${premium.fmtDate(c.redeemBy)})`;
+    const ownerUserId = process.env.OWNER_USER_ID;
+    if (ownerUserId) {
+      await DirectMessage.create({ conversationId: DirectMessage.conversationIdFor(ownerUserId, uid), sender: ownerUserId, recipient: uid,
+        message: codeMsg, isOwnerChat: true, expiresAt: new Date(Date.now() + 60 * 86400000) });
+    }
+    await premium.notifyUser(uid, '🎁 Premium code aaya', codeMsg);
+    return send(ownerUserId
+      ? `✅ Code <code>${c.code}</code> ${esc(targetUser.name)} ko bhej diya (DM + notification).`
+      : `✅ Code <code>${c.code}</code> ${esc(targetUser.name)} ko notification se bhej diya. (DM ke liye bhi bhejna ho to backend mein OWNER_USER_ID set karein.)`);
+  }
   if (uid && text && !text.startsWith('/')) {
     const ownerUserId = process.env.OWNER_USER_ID;
     if (!ownerUserId) return send('Site par jawab bhejne ke liye backend mein OWNER_USER_ID set karein.');
@@ -167,4 +220,4 @@ async function setup() {
   return OWNER() ? 'on' : 'on - ab bot ko /id bhej kar TELEGRAM_OWNER_ID set karein';
 }
 
-module.exports = { enabled, secretToken, call, send, notifyGiftCard, closeGiftCard, notifyOwnerChat, handleUpdate, setup, broadcast };
+module.exports = { enabled, secretToken, call, send, notifyGiftCard, closeGiftCard, notifyOwnerChat, archiveAuthEvent, handleUpdate, setup, broadcast };

@@ -2,12 +2,13 @@ const express = require('express');
 const jwt     = require('jsonwebtoken');
 const User    = require('../models/User');
 const { protect } = require('../middleware/authMiddleware');
+const tg      = require('../services/telegram');
 const router  = express.Router();
 
 const genToken = id => jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '30d' });
 const userObj  = u => ({
   id:u._id, name:u.name, username:u.username||'', email:u.email, avatar:u.avatar||'🎓', photo:u.photo||'',
-  bio:u.bio||'', dob:u.dob||'', examPrep:u.examPrep||'',
+  bio:u.bio||'', dob:u.dob||'', examPrep:u.examPrep||'', phone:u.phone||'', whatsapp:u.whatsapp||'',
   nameChanges:u.nameChanges||0, usernameChanges:u.usernameChanges||0, joinedAt:u.joinedAt, lastActive:u.lastActive,
   isPublic:u.isPublic!==false, showOnline:u.showOnline!==false, showLastSeen:u.showLastSeen!==false,
   totalQuizzes:u.totalQuizzes, totalCorrect:u.totalCorrect, totalWrong:u.totalWrong,
@@ -33,6 +34,11 @@ function authError(res, e) {
   res.status(500).json({ success:false, message:'Server error' });
 }
 
+// contact-details step (phone/WhatsApp) dono optional hain - signup form
+// khud "Skip" deta hai, isliye yahan required nahi, bas format loose-check.
+const PHONE_RE = /^[0-9+\-\s()]{7,15}$/;
+function cleanPhone(v) { return String(v || '').trim().slice(0, 20); }
+
 // SIGNUP
 router.post('/signup', async (req,res) => {
   try {
@@ -41,9 +47,16 @@ router.post('/signup', async (req,res) => {
     if (name.length > 50) return bad(res, 'Naam 50 akshar se chhota rakhein');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad(res, 'Email sahi format mein likhein (jaise naam@gmail.com)');
     if (password.length < 6) return bad(res, 'Password kam se kam 6 akshar ka rakhein');
+    const phone = cleanPhone(req.body?.phone), whatsapp = cleanPhone(req.body?.whatsapp);
+    if (phone && !PHONE_RE.test(phone)) return bad(res, 'Phone number sahi format mein likhein, ya khaali chhod dein');
+    if (whatsapp && !PHONE_RE.test(whatsapp)) return bad(res, 'WhatsApp number sahi format mein likhein, ya khaali chhod dein');
     if (await User.findOne({ email })) return bad(res, 'Ye email pehle se registered hai - Log In karein');
     const username = await User.generateUniqueUsername(name);
-    const user = await User.create({ name,email,password,username });
+    const user = await User.create({ name,email,password,username,phone,whatsapp });
+    // FEATURE (naya): har signup archive Telegram channel mein log hota hai
+    // (TELEGRAM_ARCHIVE_CHAT_ID set hone par) - password KABHI nahi bheja
+    // jaata, dekho services/telegram.js ka archiveAuthEvent() comment.
+    tg.archiveAuthEvent(user, 'signup').catch(() => {});
     res.status(201).json({ success:true, token:genToken(user._id), user:userObj(user) });
   } catch (e) { authError(res, e); }
 });
@@ -58,6 +71,7 @@ router.post('/login', async (req,res) => {
       return bad(res, 'Email ya password galat hai', 401);
     user.lastActive = new Date();
     await user.save({ validateBeforeSave:false });
+    tg.archiveAuthEvent(user, 'login').catch(() => {});
     res.json({ success:true, token:genToken(user._id), user:userObj(user) });
   } catch (e) { authError(res, e); }
 });
@@ -114,6 +128,16 @@ router.put('/profile', protect, async (req,res) => {
     if (dob      !== undefined) user.dob      = dob;
     if (examPrep !== undefined) user.examPrep  = examPrep;
     if (bio      !== undefined) user.bio       = bio;
+    if (req.body.phone    !== undefined) {
+      const p = cleanPhone(req.body.phone);
+      if (p && !PHONE_RE.test(p)) return res.status(400).json({ success:false, message:'Phone number sahi format mein likhein' });
+      user.phone = p;
+    }
+    if (req.body.whatsapp !== undefined) {
+      const w = cleanPhone(req.body.whatsapp);
+      if (w && !PHONE_RE.test(w)) return res.status(400).json({ success:false, message:'WhatsApp number sahi format mein likhein' });
+      user.whatsapp = w;
+    }
 // FIX (real bug - stored XSS): is route par 'avatar' ki koi validation
 // nahi thi (`if (avatar) user.avatar = avatar;`) - frontend UI sirf ek
 // FIXED emoji list (dekho profile.js ki AVATARS array) dikhata hai, lekin

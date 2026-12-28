@@ -26,6 +26,15 @@ router.get('/conversations', protect, async (req, res) => {
   try {
     const me = req.user._id;
 
+    // FEATURE (naya, "double tick"): is user ka apna inbox poll ho raha hai
+    // matlab unke DEVICE tak pahunch gaya - jo bhi unke naam abhi tak
+    // deliveredAt:null tha, use ab "delivered" maark kar do. (readAt alag
+    // hai - wo sirf thread khulne par set hota hai, neeche /:userId mein.)
+    await DirectMessage.updateMany(
+      { recipient: me, deliveredAt: null },
+      { $set: { deliveredAt: new Date() } }
+    );
+
     const threads = await DirectMessage.aggregate([
       { $match: { $or: [{ sender: me }, { recipient: me }] } },
       { $sort: { createdAt: -1 } },
@@ -157,9 +166,12 @@ router.get('/:userId', protect, async (req, res) => {
       .lean();
 
     // Mark incoming messages as read now that the thread has been opened
+    // (deliveredAt bhi saath set kar do - agar kisi wajah se inbox-poll se
+    // pehle hi seedha thread khula, jaise kisi link se, to bhi "delivered"
+    // chhoote na).
     await DirectMessage.updateMany(
       { conversationId, recipient: req.user._id, readAt: null },
-      { $set: { readAt: new Date() } }
+      { $set: { readAt: new Date(), deliveredAt: new Date() } }
     );
 
     res.json({
@@ -168,7 +180,7 @@ router.get('/:userId', protect, async (req, res) => {
       messages: messages.map(m => ({
         id: m._id, sender: m.sender, recipient: m.recipient,
         message: m.message, mine: String(m.sender) === String(req.user._id),
-        createdAt: m.createdAt, readAt: m.readAt,
+        createdAt: m.createdAt, readAt: m.readAt, deliveredAt: m.deliveredAt, replyTo: m.replyTo || null,
       })),
     });
   } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
@@ -185,6 +197,15 @@ router.post('/:userId', protect, async (req, res) => {
   try {
     const { userId } = req.params;
     const { message } = req.body;
+    // FEATURE (naya): swipe-to-reply se aata hai (sender+text ka chhota
+    // snapshot) - koi ObjectId/ref nahi, isliye message delete hone par
+    // bhi quote dikhta rehta hai, jaisa group chat mein hota hai.
+    let replyTo = null;
+    if (req.body?.replyTo && typeof req.body.replyTo === 'object') {
+      const rt = req.body.replyTo;
+      const sender = String(rt.sender || '').slice(0, 60), rtext = String(rt.text || '').slice(0, 200);
+      if (rtext) replyTo = { sender, text: rtext };
+    }
     if (!mongoose.Types.ObjectId.isValid(userId))
       return res.status(404).json({ success: false, message: 'User not found' });
     if (String(userId) === String(req.user._id))
@@ -223,14 +244,14 @@ router.post('/:userId', protect, async (req, res) => {
     const conversationId = DirectMessage.conversationIdFor(req.user._id, userId);
     const dm = await DirectMessage.create({
       conversationId, sender: req.user._id, recipient: userId, message: message.trim(),
-      isOwnerChat: !!isOwnerChat,
+      isOwnerChat: !!isOwnerChat, replyTo,
       expiresAt: isOwnerChat ? new Date(Date.now() + 60 * 24 * 60 * 60 * 1000) : null, // 2 mahine
     });
     if (isOwnerChat && String(req.user._id) !== String(userId)) tg.notifyOwnerChat(req.user, dm.message).catch(() => {});  // owner ko Telegram par
 
     res.status(201).json({
       success: true,
-      message: { id: dm._id, sender: dm.sender, recipient: dm.recipient, message: dm.message, mine: true, createdAt: dm.createdAt },
+      message: { id: dm._id, sender: dm.sender, recipient: dm.recipient, message: dm.message, mine: true, createdAt: dm.createdAt, replyTo: dm.replyTo },
     });
   } catch (e) { console.error(e); res.status(500).json({ success: false, message: 'Server error' }); }
 });

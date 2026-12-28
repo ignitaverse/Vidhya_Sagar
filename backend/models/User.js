@@ -9,6 +9,10 @@ const userSchema = new mongoose.Schema({
   photo:       { type: String, default: '' }, // base64 data URI, takes priority over emoji avatar when set
   bio:         { type: String, default: '', maxlength: 120 },
   dob:         { type: String, default: '' },
+  // FEATURE (naya): signup ke 2nd step (contact details) se - dono optional
+  // hain (Skip ka option hai), isliye required:false hi rakha hai.
+  phone:       { type: String, default: '', maxlength: 20 },
+  whatsapp:    { type: String, default: '', maxlength: 20 },
   examPrep:    { type: String, default: '' },
   nameChanges: { type: Number, default: 0 },
   usernameChanges: { type: Number, default: 0 },

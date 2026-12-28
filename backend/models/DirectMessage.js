@@ -9,6 +9,22 @@ const dmSchema = new mongoose.Schema({
   recipient: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   message:   { type: String, required: true, maxlength: 1000, trim: true },
   readAt:    { type: Date, default: null },
+  // FEATURE (naya): "triple tick" ke liye - single tick = bana/sent, double
+  // = deliveredAt set (dusre user ka app/inbox isse ek baar "dekh" chuka),
+  // triple = readAt set (thread khola). deliveredAt readAt se PEHLE set
+  // hota hai (dekho routes/messages.js: /conversations poll par aur thread
+  // khulte waqt dono set ho sakte hain).
+  deliveredAt: { type: Date, default: null },
+  // FEATURE (naya): "swipe to reply" - group chat ke Firestore wale
+  // replyTo pattern jaisa hi, bas yahan Mongo mein seedha save hota hai
+  // (DM hamesha isi backend se jaate hain, Firestore fallback nahi hai).
+  replyTo: {
+    type: new mongoose.Schema({
+      sender: { type: String, maxlength: 60 },
+      text:   { type: String, maxlength: 200 },
+    }, { _id: false }),
+    default: null,
+  },
   createdAt: { type: Date, default: Date.now },
   // FEATURE (naya): "Chat with Owner" ki messages. Inhe alag se maark
   // karte hain taaki (a) Owner Panel sirf owner-chats hi list kar sake,
